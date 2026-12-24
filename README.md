@@ -1,62 +1,74 @@
 # HorizonBrewery
 
-**Standalone brewing engine for Purpur 26.2.** The core does not depend on TheBrewingProject or BreweryX and does not compile against their APIs.
+**Standalone brewing plugin for Purpur 26.2.** CMI is not required. The core owns its recipe model, storage, items and fermentation state.
 
-## Current foundation
+## Included in this branch
 
-- Barrel-based recipe mixing, yeast selection, fermentation, aging and bottling.
-- SQLite-backed vessel state with wall-clock deadlines. Fermentation and aging progress continue while the server is offline.
-- One scheduled service checks active records only. It does not scan players, chunks or nearby entities and never force-loads chunks.
-- Recipe and yeast profiles are YAML-configurable.
-- Yeast and finished drinks are identified with PersistentDataContainer tags, never by display name or lore.
-- Read-only public service API for future integrations.
-- SQLite JDBC is bundled; Purpur/Paper API is provided by the server.
+- Barrel-based exact recipe matching and one-at-a-time ingredient insertion.
+- Configurable yeast profiles with recipe restrictions, fermentation speed and quality multipliers.
+- SQLite-persisted vessels; fermentation and aging timers use wall-clock deadlines, so time continues while the server is offline.
+- Finished potion bottles with custom color, MiniMessage/hex/gradient display names, recipe ID, quality and intoxication stored in PDC.
+- A protected 9-slot drink pouch. It only accepts drinks, persists its contents in the pouch item's PDC, and prevents hotbar swaps, offhand swaps, non-drink insertion and pouch movement while its GUI is open.
+- Persistent intoxication with configured thresholds and gradual decay.
+- Public read-only API plus tagged drink creation for external integrations.
+- GitHub Actions builds from the repository's Java sources (the old uploaded source ZIP is not used by CI).
 
-## Target runtime
+## Target
 
 - Purpur 26.2
 - Java 25
-- Paper API 26.2 build line
+- Paper API 26.2 stable build line
 
 ## Build
 
-```bash
-mvn --batch-mode clean verify
-```
+~~~bash
+gradle clean test shadowJar
+~~~
 
-The shaded plugin is generated under `target/`. GitHub Actions also builds the project and uploads the JAR as a workflow artifact.
+The shaded plugin is generated at "build/libs/HorizonBrewery-0.2.0-alpha.jar". SQLite JDBC is bundled; Paper/Purpur API is supplied by the server.
 
-## Compatibility
+## Install
 
-### TheBrewingProject
+1. Build the JAR using the command above or download the artifact from the GitHub Actions workflow.
+2. Put the JAR in "plugins/".
+3. Start the server once, then edit "plugins/HorizonBrewery/config.yml" and "recipes.yml".
+4. Restart or run "/hbrew reload".
 
-Not required. HorizonBrewery owns its recipe model, storage, vessel state and item metadata.
+CMI is optional and is not required for normal brewing. The plugin also runs without BreweryX or TheBrewingProject.
 
-### BreweryRecipes
+## BreweryRecipes 2.1.x integration
 
-Stock BreweryRecipes 2.1.0 does not support a third-party brewing provider: its loader explicitly chooses BreweryX or TheBrewingProject and throws when neither is present. A real integration therefore requires a small provider addition to BreweryRecipes itself or a maintained compatible build. HorizonBrewery exposes a public API for that bridge; the core does not pretend that `softdepend` alone makes stock BreweryRecipes compatible.
+Stock BreweryRecipes 2.1.x selects only BreweryX or TheBrewingProject and throws an exception if neither provider is present. A "softdepend" declaration on HorizonBrewery cannot change that code path.
 
-Source reference: [BreweryRecipes provider selection](https://github.com/BreweryTeam/BreweryRecipes/blob/master/src/main/kotlin/dev/jsinco/recipes/BreweryRecipes.kt).
+This repository contains:
+- "integrations/breweryrecipes/HorizonBrewingIntegration.kt" — provider implementation using HorizonBrewery's public API.
+- "integrations/breweryrecipes/breweryrecipes-provider.patch" — patch for BreweryRecipes' provider selection and compile dependency.
+- "integrations/breweryrecipes/README.md" — build/install steps.
 
-### CMI
-
-CMI is optional. Its custom-item and custom-recipe hooks are being implemented as a separate adapter so the core remains loadable without CMI. The exact adapter must be verified against the installed CMI 9.8.x JAR before being called complete.
+To use the integration, build HorizonBrewery first, add its JAR as a compile-only dependency in the BreweryRecipes source checkout, copy the provider file, apply the patch, and rebuild BreweryRecipes. This does not replace or remove BreweryRecipes' existing BreweryX or TheBrewingProject integrations.
 
 ## Configuration
 
-- `plugins/HorizonBrewery/config.yml`: yeast cultures and runtime settings.
-- `plugins/HorizonBrewery/recipes.yml`: ingredient counts, yeast compatibility, fermentation/aging duration, drink color and effects.
-- `plugins/HorizonBrewery/vessels.db`: persistent vessel state.
+- "plugins/HorizonBrewery/config.yml": yeast cultures, pouch title, intoxication thresholds and runtime settings.
+- "plugins/HorizonBrewery/recipes.yml": ingredients, compatible yeasts, process metadata, display color, effects and intoxication.
+- "plugins/HorizonBrewery/vessels.db": SQLite vessel state.
+
+Recipe display names accept MiniMessage including gradients, for example:
+
+~~~yaml
+display-name: "<gradient:#E8B58A:#B8A7D9>Напиток</gradient>"
+color: "#D98A35"
+~~~
 
 ## Commands
 
-- `/hbrew` — command help.
-- `/hbrew item yeast <id> [amount]` — issue a configured yeast culture.
-- `/hbrew reload` — reload YAML configuration.
-- `/hbrew status` — active vessel count.
+- "/hbrew help"
+- "/hbrew item yeast <id> [amount]"
+- "/hbrew item pouch"
+- "/hbrew recipes"
+- "/hbrew status"
+- "/hbrew reload"
 
-A barrel accepts recipe ingredients one item at a time. Add a configured yeast culture to begin fermentation. Use an empty glass bottle once the recipe reaches READY.
+## Current scope and remaining work
 
-## Development status
-
-This is an actively developed foundation, not a release candidate. The next stages are the CMI custom-recipe adapter, BreweryRecipes provider bridge, cauldron/mash workflow, distillation, temperature control, expanded item catalogue, and automated integration tests on a real Purpur 26.2 server. Do not treat the current snapshot as a finished replacement for TheBrewingProject yet.
+This branch is an incremental alpha, not yet a full replacement for TheBrewingProject. The implemented live process is barrel mixing → yeast fermentation → barrel aging → bottling. Recipe metadata and the BreweryRecipes bridge already expose cooking and distillation information, but the live cauldron/mash, temperature control and brewing-stand distillation interactions still need to be implemented and integration-tested in-game. No existing Brewery feature was intentionally deleted.
