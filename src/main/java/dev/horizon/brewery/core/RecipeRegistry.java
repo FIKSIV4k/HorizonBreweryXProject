@@ -8,7 +8,6 @@ import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.util.*;
-import java.util.stream.Collectors;
 
 public final class RecipeRegistry {
     private final HorizonBrewery plugin;
@@ -20,12 +19,12 @@ public final class RecipeRegistry {
     }
 
     public void reload() {
-        recipes.clear();
-        yeasts.clear();
-
+        Map<String, BrewRecipe> loadedRecipes = new LinkedHashMap<>();
+        Map<String, YeastProfile> loadedYeasts = new LinkedHashMap<>();
         File file = new File(plugin.getDataFolder(), "recipes.yml");
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
         ConfigurationSection root = yaml.getConfigurationSection("recipes");
+
         if (root != null) {
             for (String id : root.getKeys(false)) {
                 ConfigurationSection section = root.getConfigurationSection(id);
@@ -42,8 +41,10 @@ public final class RecipeRegistry {
                         }
                         ingredients.put(material.name(), amount);
                     }
+
                     String color = section.getString("color", "#FFFFFF");
                     if (!color.matches("#[0-9a-fA-F]{6}")) color = "#FFFFFF";
+
                     BrewRecipe recipe = new BrewRecipe(
                             id.toLowerCase(Locale.ROOT),
                             section.getString("display-name", id),
@@ -51,11 +52,16 @@ public final class RecipeRegistry {
                             Set.copyOf(section.getStringList("allowed-yeasts").stream()
                                     .map(s -> s.toLowerCase(Locale.ROOT)).toList()),
                             Math.max(1L, section.getLong("fermentation-seconds", 60L)),
+                            Math.max(0L, section.getLong("cooking-seconds", 0L)),
+                            Math.max(0, Math.min(20, section.getInt("distillation-runs", 0))),
                             Math.max(0L, section.getLong("aging-seconds", 0L)),
+                            section.getString("cauldron-type", "WATER").toUpperCase(Locale.ROOT),
+                            section.getString("barrel-type", "OAK").toUpperCase(Locale.ROOT),
                             color,
+                            Math.max(0.0, section.getDouble("intoxication", 0.0)),
                             List.copyOf(section.getStringList("effects"))
                     );
-                    recipes.put(recipe.id(), recipe);
+                    loadedRecipes.put(recipe.id(), recipe);
                 } catch (Exception exception) {
                     plugin.getLogger().warning("Skipped invalid recipe '" + id + "': " + exception.getMessage());
                 }
@@ -67,32 +73,38 @@ public final class RecipeRegistry {
             for (String id : yeastRoot.getKeys(false)) {
                 ConfigurationSection section = yeastRoot.getConfigurationSection(id);
                 if (section == null) continue;
-                yeasts.put(id.toLowerCase(Locale.ROOT), new YeastProfile(
-                        id.toLowerCase(Locale.ROOT),
-                        section.getString("display-name", id),
-                        Math.max(0.1, section.getDouble("quality-multiplier", 1.0)),
-                        Math.max(0.1, section.getDouble("fermentation-speed", 1.0)),
-                        Set.copyOf(section.getStringList("recipes").stream()
-                                .map(s -> s.toLowerCase(Locale.ROOT)).toList())
-                ));
+                try {
+                    YeastProfile yeast = new YeastProfile(
+                            id.toLowerCase(Locale.ROOT),
+                            section.getString("display-name", id),
+                            Math.max(0.1, section.getDouble("quality-multiplier", 1.0)),
+                            Math.max(0.1, section.getDouble("fermentation-speed", 1.0)),
+                            Set.copyOf(section.getStringList("recipes").stream()
+                                    .map(s -> s.toLowerCase(Locale.ROOT)).toList())
+                    );
+                    loadedYeasts.put(yeast.id(), yeast);
+                } catch (Exception exception) {
+                    plugin.getLogger().warning("Skipped invalid yeast '" + id + "': " + exception.getMessage());
+                }
             }
         }
 
-        if (recipes.isEmpty()) {
-            plugin.getLogger().warning("No valid recipes loaded. Check recipes.yml.");
-        }
+        recipes.clear();
+        recipes.putAll(loadedRecipes);
+        yeasts.clear();
+        yeasts.putAll(loadedYeasts);
+
+        if (recipes.isEmpty()) plugin.getLogger().warning("No valid recipes loaded. Check recipes.yml.");
     }
 
-    public int size() {
-        return recipes.size();
-    }
+    public int size() { return recipes.size(); }
 
     public Optional<BrewRecipe> get(String id) {
-        return Optional.ofNullable(recipes.get(id.toLowerCase(Locale.ROOT)));
+        return id == null ? Optional.empty() : Optional.ofNullable(recipes.get(id.toLowerCase(Locale.ROOT)));
     }
 
     public Optional<YeastProfile> yeast(String id) {
-        return Optional.ofNullable(yeasts.get(id.toLowerCase(Locale.ROOT)));
+        return id == null ? Optional.empty() : Optional.ofNullable(yeasts.get(id.toLowerCase(Locale.ROOT)));
     }
 
     public boolean isIngredient(Material material) {
@@ -100,8 +112,7 @@ public final class RecipeRegistry {
     }
 
     public boolean canStillMatch(Map<String, Integer> partial) {
-        return recipes.values().stream().anyMatch(recipe ->
-                RecipeMatcher.canStillMatch(partial, recipe.ingredients()));
+        return recipes.values().stream().anyMatch(recipe -> RecipeMatcher.canStillMatch(partial, recipe.ingredients()));
     }
 
     public Optional<BrewRecipe> match(Map<String, Integer> exact) {
@@ -110,17 +121,13 @@ public final class RecipeRegistry {
                 .findFirst();
     }
 
-    public Collection<BrewRecipe> all() {
-        return List.copyOf(recipes.values());
-    }
+    public Collection<BrewRecipe> all() { return List.copyOf(recipes.values()); }
 
     public Collection<BrewRecipeView> views() {
         return recipes.values().stream().map(BrewRecipe::view).toList();
     }
 
-    public Optional<BrewRecipeView> view(String id) {
-        return get(id).map(BrewRecipe::view);
-    }
+    public Optional<BrewRecipeView> view(String id) { return get(id).map(BrewRecipe::view); }
 
     public record BrewRecipe(
             String id,
@@ -128,13 +135,19 @@ public final class RecipeRegistry {
             Map<String, Integer> ingredients,
             Set<String> allowedYeasts,
             long fermentationSeconds,
+            long cookingSeconds,
+            int distillationRuns,
             long agingSeconds,
+            String cauldronType,
+            String barrelType,
             String color,
+            double intoxication,
             List<String> effects
     ) {
         public BrewRecipeView view() {
             return new BrewRecipeView(id, displayName, ingredients, allowedYeasts,
-                    fermentationSeconds, agingSeconds, color, effects);
+                    fermentationSeconds, cookingSeconds, distillationRuns, agingSeconds,
+                    cauldronType, barrelType, color, intoxication, effects);
         }
     }
 
@@ -145,8 +158,6 @@ public final class RecipeRegistry {
             double fermentationSpeed,
             Set<String> recipes
     ) {
-        public boolean allows(String recipeId) {
-            return recipes.isEmpty() || recipes.contains(recipeId);
-        }
+        public boolean allows(String recipeId) { return recipes.isEmpty() || recipes.contains(recipeId); }
     }
 }

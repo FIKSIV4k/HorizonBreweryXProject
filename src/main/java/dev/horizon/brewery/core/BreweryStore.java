@@ -3,7 +3,6 @@ package dev.horizon.brewery.core;
 import java.io.File;
 import java.sql.*;
 import java.util.*;
-import java.util.logging.Logger;
 
 public final class BreweryStore implements AutoCloseable {
     private final File file;
@@ -36,10 +35,28 @@ public final class BreweryStore implements AutoCloseable {
                   started_at INTEGER NOT NULL,
                   ready_at INTEGER NOT NULL,
                   quality REAL NOT NULL,
+                  distillation_progress INTEGER NOT NULL DEFAULT 0,
                   PRIMARY KEY(world_uuid, x, y, z)
                 )
                 """);
         }
+
+        // Safe in-place migration for databases created by earlier alpha builds.
+        if (!hasColumn("vessels", "distillation_progress")) {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE vessels ADD COLUMN distillation_progress INTEGER NOT NULL DEFAULT 0");
+            }
+        }
+    }
+
+    private boolean hasColumn(String table, String column) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet columns = statement.executeQuery("PRAGMA table_info(" + table + ")")) {
+            while (columns.next()) {
+                if (column.equalsIgnoreCase(columns.getString("name"))) return true;
+            }
+        }
+        return false;
     }
 
     public synchronized List<VesselState> loadAll() throws SQLException {
@@ -59,7 +76,7 @@ public final class BreweryStore implements AutoCloseable {
                             rows.getString("recipe_id"), rows.getString("yeast_id"),
                             VesselState.Phase.valueOf(rows.getString("phase")),
                             rows.getLong("started_at"), rows.getLong("ready_at"),
-                            rows.getDouble("quality"));
+                            rows.getDouble("quality"), rows.getInt("distillation_progress"));
                     result.add(state);
                 } catch (IllegalArgumentException malformed) {
                     // Defer cleanup until the ResultSet is closed; do not mutate a table being scanned.
@@ -86,8 +103,8 @@ public final class BreweryStore implements AutoCloseable {
     public synchronized void save(VesselState state) throws SQLException {
         ensureOpen();
         try (PreparedStatement statement = connection.prepareStatement("""
-            INSERT INTO vessels(world_uuid,x,y,z,ingredients,recipe_id,yeast_id,phase,started_at,ready_at,quality)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO vessels(world_uuid,x,y,z,ingredients,recipe_id,yeast_id,phase,started_at,ready_at,quality,distillation_progress)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(world_uuid,x,y,z) DO UPDATE SET
               ingredients=excluded.ingredients,
               recipe_id=excluded.recipe_id,
@@ -95,7 +112,8 @@ public final class BreweryStore implements AutoCloseable {
               phase=excluded.phase,
               started_at=excluded.started_at,
               ready_at=excluded.ready_at,
-              quality=excluded.quality
+              quality=excluded.quality,
+              distillation_progress=excluded.distillation_progress
             """)) {
             statement.setString(1, state.worldId().toString());
             statement.setInt(2, state.x());
@@ -108,6 +126,7 @@ public final class BreweryStore implements AutoCloseable {
             statement.setLong(9, state.startedAt());
             statement.setLong(10, state.readyAt());
             statement.setDouble(11, state.quality());
+            statement.setInt(12, state.distillationProgress());
             statement.executeUpdate();
         }
     }

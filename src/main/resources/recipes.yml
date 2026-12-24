@@ -1,0 +1,59 @@
+# Recipes are matched by exact ingredient counts.
+# Display names support MiniMessage, including gradients and hex colors.
+recipes:
+  apple_cider:
+    display-name: "<gradient:#E8B58A:#D77B46>Яблочный сидр</gradient>"
+    ingredients:
+      APPLE: 8
+      SUGAR: 2
+    allowed-yeasts:
+      - wild_yeast
+      - ale_yeast
+      - wine_yeast
+    fermentation-seconds: 180
+    cooking-seconds: 20
+    distillation-runs: 0
+    aging-seconds: 120
+    cauldron-type: WATER
+    barrel-type: OAK
+    color: "#D98A35"
+    intoxication: 8.0
+    effects:
+      - "REGENERATION:8:0"
+
+  berry_wine:
+    display-name: "<gradient:#B77BC8:#E8A6C6>Ягодное вино</gradient>"
+    ingredients:
+      SWEET_BERRIES: 8
+      SUGAR: 3
+    allowed-yeasts:
+      - wine_yeast
+    fermentation-seconds: 300
+    cooking-seconds: 0
+    distillation-runs: 1
+    aging-seconds: 240
+    cauldron-type: WATER
+    barrel-type: SPRUCE
+    color: "#9E3A70"
+    intoxication: 16.0
+    effects:
+      - "NIGHT_VISION:20:0"
+
+  honey_mead:
+    display-name: "<gradient:#F4D06F:#D98A35>Медовуха</gradient>"
+    ingredients:
+      HONEY_BOTTLE: 4
+      SUGAR: 2
+    allowed-yeasts:
+      - ale_yeast
+      - wild_yeast
+    fermentation-seconds: 240
+    cooking-seconds: 30
+    distillation-runs: 0
+    aging-seconds: 360
+    cauldron-type: WATER
+    barrel-type: BIRCH
+    color: "#E8BE62"
+    intoxication: 14.0
+    effects:
+      - "ABSORPTION:12:0"

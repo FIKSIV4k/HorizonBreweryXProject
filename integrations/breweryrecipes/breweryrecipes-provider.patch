@@ -1,0 +1,51 @@
+diff --git a/build.gradle.kts b/build.gradle.kts
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -34,6 +34,7 @@ repositories {
+ }
+ 
+ dependencies {
++    compileOnly(files("libs/HorizonBrewery.jar"))
+     compileOnly("com.dre.brewery:BreweryX:3.4.5-SNAPSHOT#4")
+     compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
+     compileOnly("dev.jsinco.brewery:thebrewingproject-bukkit:3.5.0")
+@@ -166,7 +167,7 @@ bukkit {
+         }
+         register("breweryrecipes.override.view.fragments")
+         register("breweryrecipes.override.view.notes")
+     }
+-    softDepend = listOf("BreweryX", "TheBrewingProject")
++    softDepend = listOf("HorizonBrewery", "BreweryX", "TheBrewingProject")
+ }
+ 
+ data class Bucket(
+diff --git a/src/main/kotlin/dev/jsinco/recipes/BreweryRecipes.kt b/src/main/kotlin/dev/jsinco/recipes/BreweryRecipes.kt
+--- a/src/main/kotlin/dev/jsinco/recipes/BreweryRecipes.kt
++++ b/src/main/kotlin/dev/jsinco/recipes/BreweryRecipes.kt
+@@ -19,6 +19,7 @@ import dev.jsinco.recipes.data.storage.StorageImpl
+ import dev.jsinco.recipes.gui.RecipeGuiItemCache
+ import dev.jsinco.recipes.integration.BreweryXBrewingIntegration
+ import dev.jsinco.recipes.integration.BrewingIntegration
++import dev.jsinco.recipes.integration.HorizonBrewingIntegration
+ import dev.jsinco.recipes.integration.TbpBrewingIntegration
+ import dev.jsinco.recipes.listeners.*
+ import dev.jsinco.recipes.recipe.BreweryRecipe
+@@ -141,6 +142,9 @@ class BreweryRecipes : JavaPlugin() {
+     }
+ 
+     private fun loadGuiIntegration(): BrewingIntegration {
++        if (ClassUtil.exists("dev.horizon.brewery.api.HorizonBreweryApi")) {
++            return HorizonBrewingIntegration
++        }
+         if (ClassUtil.exists("dev.jsinco.brewery.bukkit.api.TheBrewingProjectApi")) {
+             if (ClassUtil.exists("dev.jsinco.brewery.api.recipe.RecipeRegistry", "getRecipeGroups")) {
+                 return TbpBrewingIntegration
+@@ -150,7 +154,7 @@ class BreweryRecipes : JavaPlugin() {
+         if (ClassUtil.exists("com.dre.brewery.recipe.BRecipe")) {
+             return BreweryXBrewingIntegration
+         }
+-        throw IllegalStateException("Expected either BreweryX to be available or TBP")
++        throw IllegalStateException("Expected HorizonBrewery, BreweryX, or TheBrewingProject to be available")
+     }
+ 
+     private fun readConfig(): RecipesConfig {
