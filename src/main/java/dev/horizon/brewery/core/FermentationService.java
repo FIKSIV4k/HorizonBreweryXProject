@@ -58,8 +58,7 @@ public final class FermentationService {
         ingredients.put(material.name(), current + 1);
         if (!recipes.canStillMatch(ingredients)) return false;
 
-        save(key, state.withIngredients(ingredients));
-        return true;
+        return save(key, state.withIngredients(ingredients));
     }
 
     public StartResult start(Block block, String yeastId) {
@@ -80,9 +79,9 @@ public final class FermentationService {
         long now = System.currentTimeMillis();
         long duration = Math.max(1L, Math.round(recipe.fermentationSeconds() * 1000.0 / yeast.fermentationSpeed()));
         double quality = Math.max(0.1, Math.min(2.0, yeast.qualityMultiplier()));
-        save(key, state.withPhase(recipe.id(), yeast.id(), VesselState.Phase.FERMENTING,
+        boolean persisted = save(key, state.withPhase(recipe.id(), yeast.id(), VesselState.Phase.FERMENTING,
                 now, now + duration, quality));
-        return StartResult.STARTED;
+        return persisted ? StartResult.STARTED : StartResult.SAVE_FAILED;
     }
 
     /**
@@ -136,12 +135,14 @@ public final class FermentationService {
         return state.recipeId() == null ? Optional.empty() : recipes.get(state.recipeId());
     }
 
-    private void save(LocationKey key, VesselState state) {
+    private boolean save(LocationKey key, VesselState state) {
         try {
             store.save(state);
             vessels.put(key, state);
+            return true;
         } catch (SQLException exception) {
             plugin.getLogger().log(Level.SEVERE, "Could not persist vessel " + key, exception);
+            return false;
         }
     }
 
@@ -151,7 +152,7 @@ public final class FermentationService {
     }
 
     public enum StartResult {
-        STARTED, NO_INGREDIENTS, ALREADY_STARTED, NO_RECIPE, UNKNOWN_YEAST, WRONG_YEAST
+        STARTED, NO_INGREDIENTS, ALREADY_STARTED, NO_RECIPE, UNKNOWN_YEAST, WRONG_YEAST, SAVE_FAILED
     }
 
     public enum TickResult {
