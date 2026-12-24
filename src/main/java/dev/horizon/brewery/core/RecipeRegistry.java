@@ -8,12 +8,13 @@ import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.util.*;
-import java.util.stream.Collectors;
 
 public final class RecipeRegistry {
     private final HorizonBrewery plugin;
     private final Map<String, BrewRecipe> recipes = new LinkedHashMap<>();
     private final Map<String, YeastProfile> yeasts = new LinkedHashMap<>();
+    private final Set<String> ingredientMaterials = new HashSet<>();
+    private final Map<String, Integer> legacyModelIds = new HashMap<>();
 
     public RecipeRegistry(HorizonBrewery plugin) {
         this.plugin = plugin;
@@ -22,6 +23,8 @@ public final class RecipeRegistry {
     public void reload() {
         recipes.clear();
         yeasts.clear();
+        ingredientMaterials.clear();
+        loadLegacyModelIds();
 
         File file = new File(plugin.getDataFolder(), "recipes.yml");
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
@@ -42,20 +45,34 @@ public final class RecipeRegistry {
                         }
                         ingredients.put(material.name(), amount);
                     }
+
+                    String recipeId = id.toLowerCase(Locale.ROOT);
                     String color = section.getString("color", "#FFFFFF");
                     if (!color.matches("#[0-9a-fA-F]{6}")) color = "#FFFFFF";
+
+                    int customModelData = section.getInt(
+                            "custom-model-data",
+                            legacyModelIds.getOrDefault(recipeId, 0)
+                    );
+                    if (customModelData < 0) {
+                        throw new IllegalArgumentException("custom-model-data must be zero or a positive integer");
+                    }
+
                     BrewRecipe recipe = new BrewRecipe(
-                            id.toLowerCase(Locale.ROOT),
+                            recipeId,
                             section.getString("display-name", id),
                             Map.copyOf(ingredients),
                             Set.copyOf(section.getStringList("allowed-yeasts").stream()
                                     .map(s -> s.toLowerCase(Locale.ROOT)).toList()),
                             Math.max(1L, section.getLong("fermentation-seconds", 60L)),
+                            Math.max(0L, section.getLong("secondary-fermentation-seconds", 0L)),
                             Math.max(0L, section.getLong("aging-seconds", 0L)),
                             color,
+                            customModelData,
                             List.copyOf(section.getStringList("effects"))
                     );
                     recipes.put(recipe.id(), recipe);
+                    ingredientMaterials.addAll(ingredients.keySet());
                 } catch (Exception exception) {
                     plugin.getLogger().warning("Skipped invalid recipe '" + id + "': " + exception.getMessage());
                 }
@@ -83,20 +100,36 @@ public final class RecipeRegistry {
         }
     }
 
+    private void loadLegacyModelIds() {
+        File file = new File(plugin.getDataFolder(), "legacy-item-ids.yml");
+        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        ConfigurationSection modelIds = yaml.getConfigurationSection("model-data");
+        if (modelIds == null) return;
+
+        for (String recipeId : modelIds.getKeys(false)) {
+            int value = modelIds.getInt(recipeId, 0);
+            if (value > 0) {
+                legacyModelIds.put(recipeId.toLowerCase(Locale.ROOT), value);
+            }
+        }
+    }
+
     public int size() {
         return recipes.size();
     }
 
     public Optional<BrewRecipe> get(String id) {
+        if (id == null) return Optional.empty();
         return Optional.ofNullable(recipes.get(id.toLowerCase(Locale.ROOT)));
     }
 
     public Optional<YeastProfile> yeast(String id) {
+        if (id == null) return Optional.empty();
         return Optional.ofNullable(yeasts.get(id.toLowerCase(Locale.ROOT)));
     }
 
     public boolean isIngredient(Material material) {
-        return recipes.values().stream().anyMatch(recipe -> recipe.ingredients().containsKey(material.name()));
+        return material != null && ingredientMaterials.contains(material.name());
     }
 
     public boolean canStillMatch(Map<String, Integer> partial) {
@@ -128,13 +161,16 @@ public final class RecipeRegistry {
             Map<String, Integer> ingredients,
             Set<String> allowedYeasts,
             long fermentationSeconds,
+            long secondaryFermentationSeconds,
             long agingSeconds,
             String color,
+            int customModelData,
             List<String> effects
     ) {
         public BrewRecipeView view() {
             return new BrewRecipeView(id, displayName, ingredients, allowedYeasts,
-                    fermentationSeconds, agingSeconds, color, effects);
+                    fermentationSeconds, secondaryFermentationSeconds, agingSeconds,
+                    color, customModelData, effects);
         }
     }
 

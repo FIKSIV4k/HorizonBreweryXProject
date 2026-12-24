@@ -23,6 +23,7 @@ public record VesselState(
     public enum Phase {
         MIXING,
         FERMENTING,
+        SECONDARY_FERMENTING,
         AGING,
         READY
     }

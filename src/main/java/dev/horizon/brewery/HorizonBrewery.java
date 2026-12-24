@@ -18,6 +18,8 @@ import java.util.Optional;
 import java.util.logging.Level;
 
 public final class HorizonBrewery extends JavaPlugin implements HorizonBreweryApi {
+    private final MiniMessage miniMessage = MiniMessage.miniMessage();
+
     private BreweryStore store;
     private RecipeRegistry recipes;
     private FermentationService fermentation;
@@ -26,6 +28,7 @@ public final class HorizonBrewery extends JavaPlugin implements HorizonBreweryAp
     public void onEnable() {
         saveDefaultConfig();
         saveResourceIfMissing("recipes.yml");
+        saveResourceIfMissing("legacy-item-ids.yml");
 
         try {
             recipes = new RecipeRegistry(this);
@@ -58,8 +61,8 @@ public final class HorizonBrewery extends JavaPlugin implements HorizonBreweryAp
                 getLogger().info("CMI detected; optional recipe/item integration is enabled when configured.");
             }
             if (Bukkit.getPluginManager().isPluginEnabled("BreweryRecipes")) {
-                getLogger().warning("BreweryRecipes detected. Stock 2.1.0 requires BreweryX or TheBrewingProject; " +
-                        "the standalone bridge is a separate compatibility milestone.");
+                getLogger().warning("BreweryRecipes detected. Stock 2.1.0 does not expose a third-party provider hook; " +
+                        "installing both plugins alone does not connect their recipe engines.");
             }
         } catch (Exception exception) {
             getLogger().log(Level.SEVERE, "HorizonBrewery could not initialize safely.", exception);
@@ -106,7 +109,7 @@ public final class HorizonBrewery extends JavaPlugin implements HorizonBreweryAp
     }
 
     public MiniMessage miniMessage() {
-        return MiniMessage.miniMessage();
+        return miniMessage;
     }
 
     public String prefix() {

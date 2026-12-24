@@ -2,7 +2,7 @@ name: Build HorizonBrewery
 
 on:
   push:
-    branches: [main]
+    branches: [main, "horizon/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -28,8 +28,18 @@ jobs:
         with:
           gradle-version: '9.2.1'
 
-      - name: Extract source project
+      - name: Extract build project
         run: unzip -q HorizonBrewery-source-0.1.0-alpha.zip -d .
+
+      - name: Overlay maintained sources and resources
+        run: |
+          cp -R src/main/java/. HorizonBrewery/src/main/java/
+          mkdir -p HorizonBrewery/src/main/resources
+          cp -R src/main/resources/. HorizonBrewery/src/main/resources/
+          if [ -d src/test/java ]; then
+            mkdir -p HorizonBrewery/src/test/java
+            cp -R src/test/java/. HorizonBrewery/src/test/java/
+          fi
 
       - name: Test and build shaded plugin
         working-directory: HorizonBrewery
