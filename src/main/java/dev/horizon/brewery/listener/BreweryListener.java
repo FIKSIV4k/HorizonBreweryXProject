@@ -111,9 +111,7 @@ public final class BreweryListener implements Listener {
             plugin.message(player, "<red>У тебя нет доступа к перегонке.");
             return;
         }
-
-        FermentationService.DistillationResult result = plugin.fermentation().distill(standBlock);
-        if (!result.advanced()) return; // Let the player open an ordinary brewing stand if none is nearby.
+        if (!plugin.fermentation().hasDistillationTarget(standBlock)) return;
 
         event.setCancelled(true);
         BrewingStand stand = (BrewingStand) standBlock.getState();
@@ -122,8 +120,12 @@ public final class BreweryListener implements Listener {
             return;
         }
 
-        // Do not advance progress unless fuel and the glass bottle are available.
-        // The progress is rolled back through the same persisted state if fuel cannot be spent.
+        // Progress changes only after confirming that fuel and a glass bottle are available.
+        FermentationService.DistillationResult result = plugin.fermentation().distill(standBlock);
+        if (!result.advanced()) {
+            plugin.message(player, "<red>Не удалось сохранить этап перегонки. Предметы и топливо не потрачены.");
+            return;
+        }
         stand.setFuelLevel(stand.getFuelLevel() - 1);
         stand.update(true, false);
         takeOne(player);
