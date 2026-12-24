@@ -3,10 +3,8 @@ package dev.horizon.brewery.core;
 import dev.horizon.brewery.HorizonBrewery;
 import dev.horizon.brewery.core.RecipeRegistry.BrewRecipe;
 import dev.horizon.brewery.core.RecipeRegistry.YeastProfile;
-import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
-import org.bukkit.entity.Player;
 
 import java.sql.SQLException;
 import java.util.*;
@@ -29,22 +27,17 @@ public final class FermentationService {
 
     public void load(Collection<VesselState> loaded) {
         for (VesselState state : loaded) {
-            LocationKey key = new LocationKey(state.worldId(), state.x(), state.y(), state.z());
-            vessels.put(key, state);
+            vessels.put(new LocationKey(state.worldId(), state.x(), state.y(), state.z()), state);
         }
     }
 
-    public int activeVesselCount() {
-        return vessels.size();
-    }
+    public int activeVesselCount() { return vessels.size(); }
 
     public void reloadRecipes() {
-        // Recipe data is looked up on demand; existing vessels keep their saved recipe id and timers.
+        // Existing vessels retain their saved recipe IDs and wall-clock deadlines.
     }
 
-    public VesselState get(Block block) {
-        return vessels.get(LocationKey.of(block));
-    }
+    public VesselState get(Block block) { return vessels.get(LocationKey.of(block)); }
 
     public boolean addIngredient(Block block, Material material) {
         if (!recipes.isIngredient(material)) return false;
@@ -53,11 +46,11 @@ public final class FermentationService {
         if (state.phase() != VesselState.Phase.MIXING) return false;
 
         Map<String, Integer> ingredients = new TreeMap<>(state.ingredients());
-        int current = ingredients.getOrDefault(material.name(), 0);\n        int total = ingredients.values().stream().mapToInt(Integer::intValue).sum();\n        if (total >= maxIngredients) return false;
-        if (current >= maxIngredients) return false;
+        int current = ingredients.getOrDefault(material.name(), 0);
+        int total = ingredients.values().stream().mapToInt(Integer::intValue).sum();
+        if (total >= maxIngredients || current >= maxIngredients) return false;
         ingredients.put(material.name(), current + 1);
         if (!recipes.canStillMatch(ingredients)) return false;
-
         return save(key, state.withIngredients(ingredients));
     }
 
@@ -79,47 +72,44 @@ public final class FermentationService {
         long now = System.currentTimeMillis();
         long duration = Math.max(1L, Math.round(recipe.fermentationSeconds() * 1000.0 / yeast.fermentationSpeed()));
         double quality = Math.max(0.1, Math.min(2.0, yeast.qualityMultiplier()));
-        boolean persisted = save(key, state.withPhase(recipe.id(), yeast.id(), VesselState.Phase.FERMENTING,
-                now, now + duration, quality));
-        return persisted ? StartResult.STARTED : StartResult.SAVE_FAILED;
+        VesselState next = state.withPhase(recipe.id(), yeast.id(), VesselState.Phase.FERMENTING,
+                now, now + duration, quality);
+        return save(key, next) ? StartResult.STARTED : StartResult.SAVE_FAILED;
     }
 
     /**
-     * Called by one global scheduler. Only active in-memory vessels are visited;
-     * unloaded chunks are never force-loaded and no block scan is performed.
+     * Visits only persisted active vessels held in memory. It never scans worlds,
+     * chunks or entities and never force-loads a chunk.
      */
     public void tick(long now) {
         for (Map.Entry<LocationKey, VesselState> entry : List.copyOf(vessels.entrySet())) {
             LocationKey key = entry.getKey();
             VesselState state = entry.getValue();
-            if (state.phase() == VesselState.Phase.MIXING ||
-                    state.phase() == VesselState.Phase.READY || state.readyAt() > now) {
-                continue;
-            }
+            if (state.phase() == VesselState.Phase.MIXING || state.phase() == VesselState.Phase.READY ||
+                    state.readyAt() > now) continue;
+
             BrewRecipe recipe = recipes.get(state.recipeId()).orElse(null);
             if (recipe == null) {
                 save(key, state.withPhase(null, null, VesselState.Phase.MIXING, 0L, 0L, 1.0));
                 plugin.getLogger().warning("Recipe '" + state.recipeId() + "' was removed; vessel reset to mixing.");
                 continue;
             }
+
             if (state.phase() == VesselState.Phase.FERMENTING && recipe.agingSeconds() > 0L) {
-                // Add aging time to the original fermentation deadline, not the current tick.
-                // This preserves offline progress when the server was stopped for a while.
                 long agingReadyAt = state.readyAt() + recipe.agingSeconds() * 1000L;
                 if (agingReadyAt > now) {
-                    save(key, state.withPhase(recipe.id(), state.yeastId(),
-                            VesselState.Phase.AGING, state.startedAt(), agingReadyAt, state.quality()));
+                    save(key, state.withPhase(recipe.id(), state.yeastId(), VesselState.Phase.AGING,
+                            state.startedAt(), agingReadyAt, state.quality()));
                     continue;
                 }
             }
-            save(key, state.withPhase(recipe.id(), state.yeastId(),
-                    VesselState.Phase.READY, state.startedAt(), 0L, state.quality()));
+
+            save(key, state.withPhase(recipe.id(), state.yeastId(), VesselState.Phase.READY,
+                    state.startedAt(), 0L, state.quality()));
         }
     }
 
-    public List<VesselState> snapshot() {
-        return List.copyOf(vessels.values());
-    }
+    public List<VesselState> snapshot() { return List.copyOf(vessels.values()); }
 
     public boolean clear(Block block) {
         LocationKey key = LocationKey.of(block);
@@ -127,12 +117,12 @@ public final class FermentationService {
         if (removed == null) return false;
         try {
             store.delete(key.worldId(), key.x(), key.y(), key.z());
+            return true;
         } catch (SQLException exception) {
             plugin.getLogger().log(Level.SEVERE, "Could not delete vessel " + key, exception);
             vessels.put(key, removed);
             return false;
         }
-        return true;
     }
 
     public Optional<BrewRecipe> recipe(VesselState state) {
@@ -151,16 +141,12 @@ public final class FermentationService {
     }
 
     private VesselState empty(LocationKey key) {
-        return new VesselState(key.worldId(), key.x(), key.y(), key.z(), Map.of(),
-                null, null, VesselState.Phase.MIXING, 0L, 0L, 1.0);
+        return new VesselState(key.worldId(), key.x(), key.y(), key.z(), Map.of(), null, null,
+                VesselState.Phase.MIXING, 0L, 0L, 1.0);
     }
 
     public enum StartResult {
         STARTED, NO_INGREDIENTS, ALREADY_STARTED, NO_RECIPE, UNKNOWN_YEAST, WRONG_YEAST, SAVE_FAILED
-    }
-
-    public enum TickResult {
-        NONE, AGING, READY, RECIPE_MISSING
     }
 
     public record LocationKey(UUID worldId, int x, int y, int z) {
