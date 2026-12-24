@@ -17,7 +17,6 @@ import java.util.logging.Level;
 public final class IntoxicationService {
     private final HorizonBrewery plugin;
     private final NamespacedKey key;
-    private int tickCounter;
 
     public IntoxicationService(HorizonBrewery plugin) {
         this.plugin = plugin;
@@ -39,11 +38,9 @@ public final class IntoxicationService {
     }
 
     public void tick() {
-        tickCounter++;
-        if (tickCounter % 20 != 0) return; // once per 20 seconds
         double decayPerMinute = Math.max(0.0,
                 plugin.getConfig().getDouble("settings.intoxication-decay-per-minute", 3.0));
-        double decay = decayPerMinute / 3.0; // 20 seconds is one third of a minute
+        double decay = decayPerMinute / 60.0; // scheduler invokes this once per second
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             double current = value(player);
@@ -61,13 +58,13 @@ public final class IntoxicationService {
         double severeAt = plugin.getConfig().getDouble("settings.intoxication-effects.wasted", 85.0);
 
         if (value >= nauseaAt) {
-            player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 100, 0, true, false, false));
+            player.addPotionEffect(new PotionEffect(PotionEffectType.NAUSEA, 40, 0, true, false, false));
         }
         if (value >= slowAt) {
-            player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 0, true, false, false));
+            player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 40, 0, true, false, false));
         }
         if (value >= severeAt) {
-            player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 60, 0, true, false, false));
+            player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 40, 0, true, false, false));
         }
     }
 }
