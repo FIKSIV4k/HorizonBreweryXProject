@@ -45,13 +45,16 @@ public final class BreweryStore implements AutoCloseable {
     public synchronized List<VesselState> loadAll() throws SQLException {
         ensureOpen();
         List<VesselState> result = new ArrayList<>();
+        List<String[]> malformedRows = new ArrayList<>();
         try (PreparedStatement query = connection.prepareStatement("SELECT * FROM vessels");
              ResultSet rows = query.executeQuery()) {
             while (rows.next()) {
+                String worldText = rows.getString("world_uuid");
+                int x = rows.getInt("x");
+                int y = rows.getInt("y");
+                int z = rows.getInt("z");
                 try {
-                    UUID world = UUID.fromString(rows.getString("world_uuid"));
-                    VesselState state = new VesselState(world,
-                            rows.getInt("x"), rows.getInt("y"), rows.getInt("z"),
+                    VesselState state = new VesselState(UUID.fromString(worldText), x, y, z,
                             decodeIngredients(rows.getString("ingredients")),
                             rows.getString("recipe_id"), rows.getString("yeast_id"),
                             VesselState.Phase.valueOf(rows.getString("phase")),
@@ -59,16 +62,22 @@ public final class BreweryStore implements AutoCloseable {
                             rows.getDouble("quality"));
                     result.add(state);
                 } catch (IllegalArgumentException malformed) {
-                    // A single malformed row must not prevent other vessels from loading.
-                    try (PreparedStatement delete = connection.prepareStatement(
-                            "DELETE FROM vessels WHERE world_uuid=? AND x=? AND y=? AND z=?")) {
-                        delete.setString(1, rows.getString("world_uuid"));
-                        delete.setInt(2, rows.getInt("x"));
-                        delete.setInt(3, rows.getInt("y"));
-                        delete.setInt(4, rows.getInt("z"));
-                        delete.executeUpdate();
-                    }
+                    // Defer cleanup until the ResultSet is closed; do not mutate a table being scanned.
+                    malformedRows.add(new String[]{worldText, Integer.toString(x), Integer.toString(y), Integer.toString(z)});
                 }
+            }
+        }
+        if (!malformedRows.isEmpty()) {
+            try (PreparedStatement delete = connection.prepareStatement(
+                    "DELETE FROM vessels WHERE world_uuid=? AND x=? AND y=? AND z=?")) {
+                for (String[] row : malformedRows) {
+                    delete.setString(1, row[0]);
+                    delete.setInt(2, Integer.parseInt(row[1]));
+                    delete.setInt(3, Integer.parseInt(row[2]));
+                    delete.setInt(4, Integer.parseInt(row[3]));
+                    delete.addBatch();
+                }
+                delete.executeBatch();
             }
         }
         return result;
