@@ -113,4 +113,17 @@ public final class HorizonBrewery extends JavaPlugin implements HorizonBreweryAp
 
     @Override
     public Optional<BrewRecipeView> recipe(String id) { return recipes.view(id); }
+
+    @Override
+    public Optional<org.bukkit.inventory.ItemStack> createDrink(String recipeId, double quality) {
+        return recipes.get(recipeId).map(recipe -> {
+            double safeQuality = Double.isFinite(quality) ? Math.max(0.1, Math.min(2.0, quality)) : 1.0;
+            var state = new dev.horizon.brewery.core.VesselState(
+                    java.util.UUID.randomUUID(), 0, 0, 0, recipe.ingredients(),
+                    recipe.id(), null, dev.horizon.brewery.core.VesselState.Phase.READY,
+                    System.currentTimeMillis(), 0L, safeQuality
+            );
+            return new dev.horizon.brewery.item.BreweryItems(this).brew(recipe, state);
+        });
+    }
 }
