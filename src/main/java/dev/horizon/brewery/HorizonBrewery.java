@@ -97,7 +97,7 @@ public final class HorizonBrewery extends JavaPlugin implements HorizonBreweryAp
         return store;
     }
 
-    public RecipeRegistry recipes() {
+    public RecipeRegistry recipeRegistry() {
         return recipes;
     }
 
