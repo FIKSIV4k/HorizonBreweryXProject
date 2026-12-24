@@ -1,12 +1,14 @@
 package dev.horizon.brewery;
 
-import dev.horizon.brewery.api.HorizonBreweryApi;
 import dev.horizon.brewery.api.BrewRecipeView;
+import dev.horizon.brewery.api.HorizonBreweryApi;
+import dev.horizon.brewery.command.BreweryCommand;
 import dev.horizon.brewery.core.BreweryStore;
 import dev.horizon.brewery.core.FermentationService;
+import dev.horizon.brewery.core.IntoxicationService;
 import dev.horizon.brewery.core.RecipeRegistry;
 import dev.horizon.brewery.listener.BreweryListener;
-import dev.horizon.brewery.command.BreweryCommand;
+import dev.horizon.brewery.listener.DrinkPouchListener;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.ServicePriority;
@@ -21,6 +23,7 @@ public final class HorizonBrewery extends JavaPlugin implements HorizonBreweryAp
     private BreweryStore store;
     private RecipeRegistry recipes;
     private FermentationService fermentation;
+    private IntoxicationService intoxication;
 
     @Override
     public void onEnable() {
@@ -34,8 +37,11 @@ public final class HorizonBrewery extends JavaPlugin implements HorizonBreweryAp
             store.open();
             fermentation = new FermentationService(this, recipes, store);
             fermentation.load(store.loadAll());
+            intoxication = new IntoxicationService(this);
 
+            Bukkit.getPluginManager().registerEvents(new DrinkPouchListener(this), this);
             Bukkit.getPluginManager().registerEvents(new BreweryListener(this), this);
+
             var command = getCommand("hbrew");
             if (command == null) {
                 throw new IllegalStateException("Command 'hbrew' is missing from plugin.yml");
@@ -48,18 +54,13 @@ public final class HorizonBrewery extends JavaPlugin implements HorizonBreweryAp
             long interval = Math.max(1L, getConfig().getLong("settings.vessel-tick-seconds", 1L)) * 20L;
             Bukkit.getScheduler().runTaskTimer(this,
                     () -> fermentation.tick(System.currentTimeMillis()), interval, interval);
+            Bukkit.getScheduler().runTaskTimer(this, intoxication::tick, 20L, 20L);
 
             getLogger().info("HorizonBrewery enabled: " + recipes.size() + " recipes, " +
                     fermentation.activeVesselCount() + " persisted vessels loaded.");
-            if (Bukkit.getPluginManager().isPluginEnabled("TheBrewingProject")) {
-                getLogger().warning("TheBrewingProject is also installed. HorizonBrewery does not hook into it.");
-            }
-            if (Bukkit.getPluginManager().isPluginEnabled("CMI")) {
-                getLogger().info("CMI detected; optional recipe/item integration is enabled when configured.");
-            }
             if (Bukkit.getPluginManager().isPluginEnabled("BreweryRecipes")) {
-                getLogger().warning("BreweryRecipes detected. Stock 2.1.0 requires BreweryX or TheBrewingProject; " +
-                        "the standalone bridge is a separate compatibility milestone.");
+                getLogger().info("BreweryRecipes detected. Install the matching Horizon provider patch to use " +
+                        "HorizonBrewery recipes in its recipe book.");
             }
         } catch (Exception exception) {
             getLogger().log(Level.SEVERE, "HorizonBrewery could not initialize safely.", exception);
@@ -69,9 +70,7 @@ public final class HorizonBrewery extends JavaPlugin implements HorizonBreweryAp
 
     private void saveResourceIfMissing(String name) {
         File target = new File(getDataFolder(), name);
-        if (!target.exists()) {
-            saveResource(name, false);
-        }
+        if (!target.exists()) saveResource(name, false);
     }
 
     @Override
@@ -87,27 +86,18 @@ public final class HorizonBrewery extends JavaPlugin implements HorizonBreweryAp
         getLogger().info("HorizonBrewery disabled.");
     }
 
-    public void reloadBrewery() throws Exception {
+    public void reloadBrewery() {
         reloadConfig();
         recipes.reload();
         fermentation.reloadRecipes();
     }
 
-    public BreweryStore store() {
-        return store;
-    }
+    public BreweryStore store() { return store; }
+    public RecipeRegistry recipeRegistry() { return recipes; }
+    public FermentationService fermentation() { return fermentation; }
+    public IntoxicationService intoxication() { return intoxication; }
 
-    public RecipeRegistry recipeRegistry() {
-        return recipes;
-    }
-
-    public FermentationService fermentation() {
-        return fermentation;
-    }
-
-    public MiniMessage miniMessage() {
-        return MiniMessage.miniMessage();
-    }
+    public MiniMessage miniMessage() { return MiniMessage.miniMessage(); }
 
     public String prefix() {
         return getConfig().getString("settings.messages-prefix",
@@ -119,12 +109,8 @@ public final class HorizonBrewery extends JavaPlugin implements HorizonBreweryAp
     }
 
     @Override
-    public Collection<BrewRecipeView> recipes() {
-        return recipes.views();
-    }
+    public Collection<BrewRecipeView> recipes() { return recipes.views(); }
 
     @Override
-    public Optional<BrewRecipeView> recipe(String id) {
-        return recipes.view(id);
-    }
+    public Optional<BrewRecipeView> recipe(String id) { return recipes.view(id); }
 }
