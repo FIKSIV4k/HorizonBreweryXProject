@@ -1,0 +1,22 @@
+name: HorizonBrewery
+version: ${version}
+main: dev.horizon.brewery.HorizonBrewery
+api-version: '26.2'
+authors: [Horizon]
+description: Standalone brewing, yeast fermentation, distillation and barrel aging for Purpur 26.2.
+softdepend: [CMILib, CMI, BreweryX, TheBrewingProject]
+commands:
+  hbrew:
+    description: HorizonBrewery main command
+    usage: /hbrew help
+    aliases: [hbrewery, hb]
+permissions:
+  horizonbrewery.admin:
+    description: Manage HorizonBrewery
+    default: op
+  horizonbrewery.use:
+    description: Use brewing structures, bottles and drink pouches
+    default: true
+  horizonbrewery.override.effects:
+    description: Disable recipe potion effects when drinking HorizonBrewery brews
+    default: op
