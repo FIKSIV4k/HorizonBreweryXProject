@@ -29,7 +29,7 @@ public final class FermentationService {
      */
     private final Map<LocationKey, VesselState> vessels = new HashMap<>();
     private final PriorityQueue<DueVessel> dueVessels =
-            new PriorityQueue<>(Comparator.comparingLong(DueVessel::deadline));
+            new PriorityQueue<>(Comparator.comparingLong(DueVessel::wakeAt));
     private final int maxIngredients;
 
     public FermentationService(HorizonBrewery plugin, RecipeRegistry recipes, BreweryStore store) {
@@ -112,12 +112,12 @@ public final class FermentationService {
      * are processed. No player, chunk, block or entity scans are performed.
      */
     public void tick(long now) {
-        while (!dueVessels.isEmpty() && dueVessels.peek().deadline() <= now) {
+        while (!dueVessels.isEmpty() && dueVessels.peek().wakeAt() <= now) {
             DueVessel due = dueVessels.poll();
             VesselState current = vessels.get(due.key());
 
             // A newer save may have replaced this deadline. Ignore stale queue nodes.
-            if (current == null || current.phase() != due.phase() || current.readyAt() != due.deadline()) {
+            if (current == null || current.phase() != due.phase() || current.readyAt() != due.readyAt()) {
                 continue;
             }
 
@@ -126,7 +126,9 @@ public final class FermentationService {
                 VesselState reset = current.withPhase(
                         null, null, VesselState.Phase.MIXING, 0L, 0L, 1.0
                 );
-                save(due.key(), reset);
+                if (!save(due.key(), reset)) {
+                    retry(due, now);
+                }
                 plugin.getLogger().warning(
                         "Recipe '" + current.recipeId() + "' was removed; vessel reset to mixing."
                 );
@@ -146,8 +148,8 @@ public final class FermentationService {
                         recipe.agingSeconds()
                 );
             }
-            if (next != current) {
-                save(due.key(), next);
+            if (next != current && !save(due.key(), next)) {
+                retry(due, now);
             }
         }
     }
@@ -193,13 +195,22 @@ public final class FermentationService {
         if (state.phase() != VesselState.Phase.MIXING
                 && state.phase() != VesselState.Phase.READY
                 && state.readyAt() > 0L) {
-            dueVessels.add(new DueVessel(key, state.phase(), state.readyAt()));
+            dueVessels.add(new DueVessel(key, state.phase(), state.readyAt(), state.readyAt()));
         }
     }
 
     private VesselState empty(LocationKey key) {
         return new VesselState(key.worldId(), key.x(), key.y(), key.z(), Map.of(),
                 null, null, VesselState.Phase.MIXING, 0L, 0L, 1.0);
+    }
+
+    private void retry(DueVessel failed, long now) {
+        dueVessels.add(new DueVessel(
+                failed.key(),
+                failed.phase(),
+                failed.readyAt(),
+                safeAdd(now, 5_000L)
+        ));
     }
 
     private long scaleSeconds(long seconds, double multiplier) {
@@ -223,6 +234,11 @@ public final class FermentationService {
         }
     }
 
-    private record DueVessel(LocationKey key, VesselState.Phase phase, long deadline) {
+    private record DueVessel(
+            LocationKey key,
+            VesselState.Phase phase,
+            long readyAt,
+            long wakeAt
+    ) {
     }
 }
