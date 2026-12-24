@@ -31,6 +31,7 @@ object HorizonBrewingIntegration : BrewingIntegration {
         val existing = api
         if (existing != null) return existing
         return Bukkit.getServicesManager().load(HorizonBreweryApi::class.java)
+            ?.also { api = it }
             ?: error("HorizonBrewery is present, but its API service is not registered.")
     }
 
@@ -40,7 +41,7 @@ object HorizonBrewingIntegration : BrewingIntegration {
 
     override fun reload() {
         val provider = api()
-        val latestViews = provider.recipes().associateBy { it.id.lowercase(Locale.ROOT) }
+        val latestViews = provider.recipes().associateBy { it.id().lowercase(Locale.ROOT) }
         views = latestViews
         recipes = latestViews.values.associate { view ->
             view.id().lowercase(Locale.ROOT) to convert(view)
@@ -115,7 +116,7 @@ object HorizonBrewingIntegration : BrewingIntegration {
             ) to amount
         }.toMap()
 
-        val builder = BreweryRecipe.Builder(view.id)
+        val builder = BreweryRecipe.Builder(view.id())
             .difficulty(0.35)
             .score(0.85)
 
