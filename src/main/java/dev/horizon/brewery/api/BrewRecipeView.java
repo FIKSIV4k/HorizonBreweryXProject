@@ -10,7 +10,9 @@ public record BrewRecipeView(
         Map<String, Integer> ingredients,
         Set<String> allowedYeasts,
         long fermentationSeconds,
+        long secondaryFermentationSeconds,
         long agingSeconds,
         String color,
+        int customModelData,
         List<String> effects
 ) { }
