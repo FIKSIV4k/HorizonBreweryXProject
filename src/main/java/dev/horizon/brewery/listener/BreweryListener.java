@@ -57,7 +57,7 @@ public final class BreweryListener implements Listener {
             switch (result) {
                 case STARTED -> {
                     takeOne(player);
-                    plugin.message(player, "<green>Дрожжи добавлены. Брожение началось.");
+                    plugin.message(player, "<green>Дрожжи добавлены. Первичное брожение началось.");
                 }
                 case NO_INGREDIENTS -> plugin.message(player, "<red>Сначала добавь ингредиенты в бочку.");
                 case ALREADY_STARTED -> plugin.message(player, "<red>Эта бочка уже запущена.");
@@ -91,9 +91,17 @@ public final class BreweryListener implements Listener {
             showStatus(player, block);
             return;
         }
+
         Optional<BrewRecipe> recipe = plugin.fermentation().recipe(state);
         if (recipe.isEmpty()) {
             plugin.message(player, "<red>Рецепт больше не существует. Обратись к администратору.");
+            return;
+        }
+
+        // Clear persistent state before giving the output. A failed DB delete must
+        // never leave a ready barrel that can be bottled again.
+        if (!plugin.fermentation().clear(block)) {
+            plugin.message(player, "<red>Не удалось завершить розлив. Попробуй ещё раз.");
             return;
         }
 
@@ -101,12 +109,7 @@ public final class BreweryListener implements Listener {
         takeOne(player);
         var leftovers = player.getInventory().addItem(drink);
         leftovers.values().forEach(leftover -> player.getWorld().dropItemNaturally(player.getLocation(), leftover));
-        if (plugin.fermentation().clear(block)) {
-            plugin.message(player, "<green>Готово! Ты разлил: " + recipe.get().displayName());
-        } else {
-            plugin.getLogger().warning("Bottle was given but vessel state could not be deleted at " +
-                    block.getLocation());
-        }
+        plugin.message(player, "<green>Готово! Ты разлил: " + recipe.get().displayName());
     }
 
     private void showStatus(Player player, Block block) {
@@ -115,13 +118,17 @@ public final class BreweryListener implements Listener {
             plugin.message(player, "<gray>Пустая бочка. Добавляй ингредиенты по одному предмету.");
             return;
         }
+
         String phase = switch (state.phase()) {
             case MIXING -> "ожидает дрожжей";
-            case FERMENTING -> "брожение";
+            case FERMENTING -> "первичное брожение";
+            case SECONDARY_FERMENTING -> "вторичное брожение";
             case AGING -> "выдержка";
             case READY -> "готово к розливу";
         };
-        long seconds = Math.max(0L, (state.readyAt() - System.currentTimeMillis()) / 1000L);
+        long seconds = state.readyAt() <= 0L
+                ? 0L
+                : Math.max(0L, (state.readyAt() - System.currentTimeMillis() + 999L) / 1_000L);
         plugin.message(player, "<#E8B58A>Состояние:</#E8B58A> <white>" + phase +
                 "</white> <gray>• Осталось: " + seconds + " сек. • Состав: " + state.ingredients());
     }
