@@ -100,14 +100,14 @@ public final class RecipeRegistry {
     }
 
     public boolean canStillMatch(Map<String, Integer> partial) {
-        if (partial.isEmpty()) return true;
         return recipes.values().stream().anyMatch(recipe ->
-                partial.entrySet().stream().allMatch(entry ->
-                        entry.getValue() <= recipe.ingredients().getOrDefault(entry.getKey(), 0)));
+                RecipeMatcher.canStillMatch(partial, recipe.ingredients()));
     }
 
     public Optional<BrewRecipe> match(Map<String, Integer> exact) {
-        return recipes.values().stream().filter(recipe -> recipe.ingredients().equals(exact)).findFirst();
+        return recipes.values().stream()
+                .filter(recipe -> RecipeMatcher.exactMatch(exact, recipe.ingredients()))
+                .findFirst();
     }
 
     public Collection<BrewRecipe> all() {
