@@ -1,0 +1,44 @@
+settings:
+  messages-prefix: "<gradient:#E8B58A:#B8A7D9>HorizonBrewery</gradient> <dark_gray>»</dark_gray> "
+  vessel-tick-seconds: 1
+  max-ingredients-per-vessel: 64
+  cooking-minute-ticks: 1200
+  aging-year-ticks: 24000
+  intoxication-decay-per-minute: 3.0
+  intoxication-effects:
+    tipsy: 25.0
+    drunk: 55.0
+    wasted: 85.0
+
+cauldron:
+  enabled: true
+  require-heat: true
+  heat-blocks:
+    - FIRE
+    - SOUL_FIRE
+    - CAMPFIRE
+    - SOUL_CAMPFIRE
+    - LAVA
+    - MAGMA_BLOCK
+
+pouch:
+  title: "<gradient:#E8B58A:#B8A7D9>Мешочек для напитков</gradient>"
+
+yeasts:
+  wild_yeast:
+    display-name: "<gradient:#D9B46F:#F2D99A>Дикие дрожжи</gradient>"
+    quality-multiplier: 0.88
+    fermentation-speed: 1.15
+    recipes: []
+  ale_yeast:
+    display-name: "<gradient:#E8B58A:#D99A58>Элевые дрожжи</gradient>"
+    quality-multiplier: 1.0
+    fermentation-speed: 1.0
+    recipes: []
+  wine_yeast:
+    display-name: "<gradient:#C79BD9:#E8B5C9>Винные дрожжи</gradient>"
+    quality-multiplier: 1.12
+    fermentation-speed: 0.9
+    recipes:
+      - apple_cider
+      - berry_wine
