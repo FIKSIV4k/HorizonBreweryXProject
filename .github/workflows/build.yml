@@ -28,16 +28,12 @@ jobs:
         with:
           gradle-version: '9.2.1'
 
-      - name: Extract source project
-        run: unzip -q HorizonBrewery-source-0.1.0-alpha.zip -d .
-
       - name: Test and build shaded plugin
-        working-directory: HorizonBrewery
         run: gradle clean test shadowJar
 
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
         with:
           name: HorizonBrewery-Purpur-26.2
-          path: HorizonBrewery/build/libs/HorizonBrewery-*.jar
+          path: build/libs/HorizonBrewery-*.jar
           if-no-files-found: error
