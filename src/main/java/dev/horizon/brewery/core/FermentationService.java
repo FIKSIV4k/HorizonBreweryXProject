@@ -103,13 +103,17 @@ public final class FermentationService {
                 continue;
             }
             if (state.phase() == VesselState.Phase.FERMENTING && recipe.agingSeconds() > 0L) {
-                long nextReady = now + recipe.agingSeconds() * 1000L;
-                save(key, state.withPhase(recipe.id(), state.yeastId(),
-                        VesselState.Phase.AGING, state.startedAt(), nextReady, state.quality()));
-            } else {
-                save(key, state.withPhase(recipe.id(), state.yeastId(),
-                        VesselState.Phase.READY, state.startedAt(), 0L, state.quality()));
+                // Add aging time to the original fermentation deadline, not the current tick.
+                // This preserves offline progress when the server was stopped for a while.
+                long agingReadyAt = state.readyAt() + recipe.agingSeconds() * 1000L;
+                if (agingReadyAt > now) {
+                    save(key, state.withPhase(recipe.id(), state.yeastId(),
+                            VesselState.Phase.AGING, state.startedAt(), agingReadyAt, state.quality()));
+                    continue;
+                }
             }
+            save(key, state.withPhase(recipe.id(), state.yeastId(),
+                    VesselState.Phase.READY, state.startedAt(), 0L, state.quality()));
         }
     }
 
