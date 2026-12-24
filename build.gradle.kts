@@ -44,6 +44,7 @@ tasks.test {
 tasks.shadowJar {
     archiveClassifier.set("")
     relocate("org.sqlite", "dev.horizon.brewery.libs.sqlite")
+    mergeServiceFiles()
 }
 
 tasks.build {
