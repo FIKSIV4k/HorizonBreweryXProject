@@ -64,6 +64,7 @@ public final class BreweryListener implements Listener {
                 case NO_RECIPE -> plugin.message(player, "<red>Состав не совпадает ни с одним рецептом.");
                 case UNKNOWN_YEAST -> plugin.message(player, "<red>Неизвестная культура дрожжей.");
                 case WRONG_YEAST -> plugin.message(player, "<red>Эти дрожжи не подходят для найденного рецепта.");
+                case SAVE_FAILED -> plugin.message(player, "<red>Не удалось сохранить бочку. Ничего не было запущено.");
             }
             return;
         }
