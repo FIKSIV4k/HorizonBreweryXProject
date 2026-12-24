@@ -98,6 +98,15 @@ public final class FermentationService {
      * Advances only already-loaded vessel records near the clicked brewing stand.
      * No world/chunk scan is performed and no unloaded chunk is force-loaded.
      */
+    public boolean hasDistillationTarget(Block brewingStand) {
+        LocationKey stand = LocationKey.of(brewingStand);
+        return vessels.entrySet().stream().anyMatch(entry ->
+                entry.getKey().worldId().equals(stand.worldId()) &&
+                entry.getValue().phase() == VesselState.Phase.DISTILLING &&
+                entry.getKey().distanceSquared(stand) <= DISTILLATION_RADIUS_SQUARED
+        );
+    }
+
     public DistillationResult distill(Block brewingStand) {
         LocationKey stand = LocationKey.of(brewingStand);
         Map.Entry<LocationKey, VesselState> nearest = null;
