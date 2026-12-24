@@ -43,7 +43,7 @@ object HorizonBrewingIntegration : BrewingIntegration {
         val latestViews = provider.recipes().associateBy { it.id.lowercase(Locale.ROOT) }
         views = latestViews
         recipes = latestViews.values.associate { view ->
-            view.id.lowercase(Locale.ROOT) to convert(view)
+            view.id().lowercase(Locale.ROOT) to convert(view)
         }
     }
 
@@ -64,12 +64,12 @@ object HorizonBrewingIntegration : BrewingIntegration {
 
     override fun brewDisplayName(identifier: String, goodQuality: Boolean): Component? {
         val view = view(identifier) ?: return null
-        return MiniMessage.miniMessage().deserialize(view.displayName)
+        return MiniMessage.miniMessage().deserialize(view.displayName())
     }
 
     override fun brewIngredientColor(ingredientKey: String): Color? {
         val view = view(ingredientKey) ?: return null
-        return parseColor(view.color)
+        return parseColor(view.color())
     }
 
     override fun ingredientColor(ingredientKey: String): Color? = null
@@ -107,7 +107,7 @@ object HorizonBrewingIntegration : BrewingIntegration {
     }
 
     private fun convert(view: BrewRecipeView): BreweryRecipe {
-        val ingredientMap = view.ingredients.map { (materialName, amount) ->
+        val ingredientMap = view.ingredients().map { (materialName, amount) ->
             val material = materialName.lowercase(Locale.ROOT)
             Ingredient(
                 "minecraft:$material",
@@ -121,20 +121,19 @@ object HorizonBrewingIntegration : BrewingIntegration {
 
         // BreweryRecipes has no dedicated fermentation step. Its mix stage is
         // used to communicate the fermentation duration and complete ingredient list.
+        if (view.cookingSeconds() > 0L) {
+            builder.cook(view.cookingSeconds() * 20L, view.cauldronType(), emptyMap())
+        }
         builder.mix(
-            maxOf(1L, view.fermentationSeconds * 20L),
-            view.cauldronType,
+            maxOf(1L, view.fermentationSeconds() * 20L),
+            view.cauldronType(),
             ingredientMap
         )
-
-        if (view.cookingSeconds > 0L) {
-            builder.cook(view.cookingSeconds * 20L, view.cauldronType, emptyMap())
+        if (view.distillationRuns() > 0) {
+            builder.distill(view.distillationRuns().toLong())
         }
-        if (view.distillationRuns > 0) {
-            builder.distill(view.distillationRuns.toLong())
-        }
-        if (view.agingSeconds > 0L) {
-            builder.age(view.agingSeconds * 20L, view.barrelType)
+        if (view.agingSeconds() > 0L) {
+            builder.age(view.agingSeconds() * 20L, view.barrelType())
         }
         return builder.build()
     }
