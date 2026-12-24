@@ -100,7 +100,8 @@ public final class BreweryListener implements Listener {
         ItemStack drink = items.brew(recipe.get(), state);
         takeOne(player);
         var leftovers = player.getInventory().addItem(drink);
-        leftovers.values().forEach(leftover -> player.getWorld().dropItemNaturally(player.getLocation(), leftover));
+        leftovers.values().forEach(leftover ->
+                player.getWorld().dropItemNaturally(player.getLocation(), leftover));
         if (plugin.fermentation().clear(block)) {
             plugin.message(player, "<green>Готово! Ты разлил: " + recipe.get().displayName());
         } else {
@@ -136,21 +137,25 @@ public final class BreweryListener implements Listener {
     public void onDrink(PlayerItemConsumeEvent event) {
         String recipeId = items.brewId(event.getItem());
         if (recipeId == null) return;
-        BrewRecipe recipe = plugin.recipes().get(recipeId).orElse(null);
+        BrewRecipe recipe = plugin.recipeRegistry().get(recipeId).orElse(null);
         if (recipe == null) return;
-        for (String effectSpec : recipe.effects()) {
-            String[] parts = effectSpec.split(":");
-            if (parts.length != 3) continue;
-            try {
-                PotionEffectType type = PotionEffectType.getByName(parts[0].toUpperCase(Locale.ROOT));
-                int seconds = Integer.parseInt(parts[1]);
-                int amplifier = Integer.parseInt(parts[2]);
-                if (type != null && seconds > 0 && amplifier >= 0) {
-                    event.getPlayer().addPotionEffect(new PotionEffect(type, seconds * 20, amplifier));
+
+        if (!event.getPlayer().hasPermission("horizonbrewery.override.effects")) {
+            for (String effectSpec : recipe.effects()) {
+                String[] parts = effectSpec.split(":");
+                if (parts.length != 3) continue;
+                try {
+                    PotionEffectType type = PotionEffectType.getByName(parts[0].toUpperCase(Locale.ROOT));
+                    int seconds = Integer.parseInt(parts[1]);
+                    int amplifier = Integer.parseInt(parts[2]);
+                    if (type != null && seconds > 0 && amplifier >= 0) {
+                        event.getPlayer().addPotionEffect(new PotionEffect(type, seconds * 20, amplifier));
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    plugin.getLogger().warning("Invalid effect in recipe " + recipeId + ": " + effectSpec);
                 }
-            } catch (IllegalArgumentException ignored) {
-                plugin.getLogger().warning("Invalid effect in recipe " + recipeId + ": " + effectSpec);
             }
         }
+        plugin.intoxication().add(event.getPlayer(), items.intoxication(event.getItem()));
     }
 }
