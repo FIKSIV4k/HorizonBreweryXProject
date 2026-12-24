@@ -63,7 +63,7 @@ public final class BreweryItems {
             // Recipe color was already validated during config loading.
         }
 
-        meta.displayName(plugin.miniMessage().deserialize(renderDrinkName(recipe.displayName())));
+        meta.displayName(plugin.miniMessage().deserialize(renderDrinkName(recipe.displayName(), vessel.quality())));
         if (recipe.customModelData() > 0) {
             // These legacy numbers are intentionally kept verbatim for existing resource packs.
             meta.setCustomModelData(recipe.customModelData());
@@ -86,16 +86,18 @@ public final class BreweryItems {
         return item;
     }
 
-    private String renderDrinkName(String configuredName) {
+    private String renderDrinkName(String configuredName, double quality) {
         String name = configuredName == null || configuredName.isBlank() ? "Напиток" : configuredName;
         if (!plugin.getConfig().getBoolean("settings.drink-name-gradient.enabled", true)) {
             return name;
         }
 
         // A pipe-separated name may define low / normal / excellent quality labels.
-        String[] qualityNames = name.split("\\|", 3);
+        String[] qualityNames = name.split("[/|]", 3);
         if (qualityNames.length > 1) {
-            name = qualityNames[0];
+            double normalizedQuality = Math.max(0.0, Math.min(2.0, quality));
+            int qualityIndex = normalizedQuality < 0.85 ? 0 : normalizedQuality < 1.15 ? 1 : qualityNames.length - 1;
+            name = qualityNames[Math.min(qualityIndex, qualityNames.length - 1)].trim();
         }
 
         // Respect an explicitly configured MiniMessage gradient/rainbow.
