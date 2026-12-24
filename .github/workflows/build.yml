@@ -1,0 +1,43 @@
+name: Build HorizonBrewery
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+
+      - name: Extract source project
+        run: unzip -q HorizonBrewery-source-0.1.0-alpha.zip -d .
+
+      - name: Test and build shaded plugin
+        working-directory: HorizonBrewery
+        run: gradle clean test shadowJar
+
+      - name: Upload plugin JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: HorizonBrewery-Purpur-26.2
+          path: HorizonBrewery/build/libs/HorizonBrewery-*.jar
+          if-no-files-found: error
