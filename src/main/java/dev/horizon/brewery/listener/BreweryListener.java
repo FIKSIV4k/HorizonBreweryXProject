@@ -98,14 +98,13 @@ public final class BreweryListener implements Listener {
             return;
         }
 
-        // Clear persistent state before giving the output. A failed DB delete must
-        // never leave a ready barrel that can be bottled again.
+        // Prepare the result first, then delete persistent state. If SQLite fails,
+        // the player keeps their bottle and the ready vessel remains available.
+        ItemStack drink = items.brew(recipe.get(), state);
         if (!plugin.fermentation().clear(block)) {
             plugin.message(player, "<red>Не удалось завершить розлив. Попробуй ещё раз.");
             return;
         }
-
-        ItemStack drink = items.brew(recipe.get(), state);
         takeOne(player);
         var leftovers = player.getInventory().addItem(drink);
         leftovers.values().forEach(leftover -> player.getWorld().dropItemNaturally(player.getLocation(), leftover));
