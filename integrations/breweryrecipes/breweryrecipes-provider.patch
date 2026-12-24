@@ -1,0 +1,33 @@
+diff --git a/build.gradle.kts b/build.gradle.kts
+index 0000000..0000000 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@
+ dependencies {
++    // Build HorizonBrewery first and copy its shaded jar to libs/HorizonBrewery.jar.
++    // The dependency is compileOnly: the server supplies the plugin at runtime.
++    compileOnly(files("libs/HorizonBrewery.jar"))
+     compileOnly("com.dre.brewery:BreweryX:3.4.5-SNAPSHOT#4")
+@@
+-    softDepend = listOf("BreweryX", "TheBrewingProject")
++    softDepend = listOf("BreweryX", "TheBrewingProject", "HorizonBrewery")
+ }
+diff --git a/src/main/kotlin/dev/jsinco/recipes/BreweryRecipes.kt b/src/main/kotlin/dev/jsinco/recipes/BreweryRecipes.kt
+index 0000000..0000000 100644
+--- a/src/main/kotlin/dev/jsinco/recipes/BreweryRecipes.kt
++++ b/src/main/kotlin/dev/jsinco/recipes/BreweryRecipes.kt
+@@
+ import dev.jsinco.recipes.integration.BreweryXBrewingIntegration
+ import dev.jsinco.recipes.integration.BrewingIntegration
++import dev.jsinco.recipes.integration.HorizonBrewingIntegration
+ import dev.jsinco.recipes.integration.TbpBrewingIntegration
+@@
+     private fun loadGuiIntegration(): BrewingIntegration {
++        if (ClassUtil.exists("dev.horizon.brewery.api.HorizonBreweryApi")) {
++            return HorizonBrewingIntegration
++        }
+         if (ClassUtil.exists("dev.jsinco.brewery.bukkit.api.TheBrewingProjectApi")) {
+@@
+-        throw IllegalStateException("Expected either BreweryX to be available or TBP")
++        throw IllegalStateException("Expected HorizonBrewery, BreweryX, or TheBrewingProject to be available")
+     }
