@@ -1854,7 +1854,7 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/Bukki
 diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
 --- a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
 +++ b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
-@@ -303,19 +303,19 @@
+@@ -303,21 +303,22 @@
          BukkitAdapter.scheduleIfLoaded(unique, TheBrewingProject.getInstance(), location -> {
              checkDirty();
 -            if (timeProcessed % processTime == 0 && timeProcessed > 0) {
@@ -1888,13 +1888,13 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/disti
  
 -    public void tickInventory() {
 +    public void tickInventory() {
-@@ -343,17 +343,26 @@
+@@ -343,4 +343,4 @@
 -        // Process has changed one meta tick, to avoid running a sound if the mixture inventory changed
 +        // Wait until the current processing step is complete before refreshing inventory state.
          if (timeProcessed < processTime - 1 || mixture.getInventory().isEmpty()) {
              return;
          }
-@@ -356,4 +365,13 @@
+@@ -356,6 +365,16 @@
 -        transferItems(mixture, distillate, (int) (getStructure().getStructure().getMeta(StructureMeta.PROCESS_AMOUNT) * (timeProcessed / processTime)));
 +        int transferredBrews = transferItems(mixture, distillate,
 +                (int) (getStructure().getStructure().getMeta(StructureMeta.PROCESS_AMOUNT) * (timeProcessed / processTime)));
@@ -1912,7 +1912,7 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/disti
          resetStartTime();
      }
  
-@@ -407,32 +416,35 @@
+@@ -407,5 +416,6 @@
 -    private void transferItems(BrewInventoryImpl inventory1, BrewInventoryImpl inventory2, int amount) {
 +    private int transferItems(BrewInventoryImpl inventory1, BrewInventoryImpl inventory2, int amount) {
          Queue<Pair<Brew, Integer>> brewsToTransfer = new LinkedList<>();
@@ -1920,7 +1920,7 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/disti
          for (int i = 0; i < inventory1.getBrews().length; i++) {
              if (inventory1.getBrews()[i] == null) {
                  continue;
-@@ -422,7 +423,7 @@
+@@ -422,6 +423,6 @@
              }
              if (brewsToTransfer.isEmpty()) {
 -                return;
