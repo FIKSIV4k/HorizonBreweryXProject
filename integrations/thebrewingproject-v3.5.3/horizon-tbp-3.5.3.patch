@@ -1770,3 +1770,181 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/recipe/BukkitRe
 +        }
 +    }
 +}
+
+diff --git a/core/src/main/java/dev/jsinco/brewery/configuration/DrunkenModifierSection.java b/core/src/main/java/dev/jsinco/brewery/configuration/DrunkenModifierSection.java
+--- a/core/src/main/java/dev/jsinco/brewery/configuration/DrunkenModifierSection.java
++++ b/core/src/main/java/dev/jsinco/brewery/configuration/DrunkenModifierSection.java
+@@ -73,9 +73,6 @@
+             "Add some modifier change behavior to vanilla items"
+     })
+     private List<ConsumableSerializer.Consumable> consumables = List.of(
+-            new ConsumableSerializer.Consumable("rotten_flesh", Map.of(
+-                    "toxins", 3D
+-            )),
+             new ConsumableSerializer.Consumable("spider_eye", Map.of(
+                     "toxins", 2D
+             )),
+
+diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/listener/PlayerEventListener.java b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/listener/PlayerEventListener.java
+--- a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/listener/PlayerEventListener.java
++++ b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/listener/PlayerEventListener.java
+@@ -400,7 +400,13 @@
+                     .ifPresent(score -> Statistics.registerBrewDrunk(BrewQuality.quality(score).orElse(null)));
+         }
+ 
+-        if (!FeaturesConfig.test(FeatureFlag.MODIFIER_CHANGE, event.getPlayer().getWorld().getName())) {
++        // Rotten flesh is vanilla food, not a Brewery consumable.
++        // This guard also protects servers whose existing modifiers.yml still contains an old entry.
++        if (event.getItem().getType() == Material.ROTTEN_FLESH) {
++            return;
++        }
++
++        if (!FeaturesConfig.test(FeatureFlag.MODIFIER_CHANGE, event.getPlayer().getWorld().getName())) {
+             return;
+         }
+         Ingredient ingredient = BukkitIngredientManager.INSTANCE.getIngredient(event.getItem());
+
+diff --git a/core/src/main/java/dev/jsinco/brewery/configuration/SoundSection.java b/core/src/main/java/dev/jsinco/brewery/configuration/SoundSection.java
+--- a/core/src/main/java/dev/jsinco/brewery/configuration/SoundSection.java
++++ b/core/src/main/java/dev/jsinco/brewery/configuration/SoundSection.java
+@@ -30,7 +30,16 @@
+     @CustomKey("distillery-process")
+     private SoundDefinition distilleryProcess = parseSoundSetting("minecraft:block.brewing_stand.brew");
+ 
+-    @CustomKey("kaboom")
++    @CustomKey("cauldron-cook-loop")
++    private SoundDefinition cauldronCookLoop = parseSoundSetting("minecraft:block.brewing_stand.brew/0.55;0.85");
++
++    @CustomKey("cauldron-mix-loop")
++    private SoundDefinition cauldronMixLoop = parseSoundSetting("minecraft:block.bubble_column.upwards_ambient/0.35;0.75");
++
++    @CustomKey("distillery-ambient")
++    private SoundDefinition distilleryAmbient = parseSoundSetting("minecraft:block.furnace.fire_crackle/0.35;0.8");
++
++    @CustomKey("kaboom")
+     private SoundDefinition kaboom = parseSoundSetting("minecraft:entity.generic.explode/1.0;1.0");
+ 
+     @CustomKey("empty-failed-drink")
+@@ -68,7 +77,19 @@
+         return this.distilleryProcess;
+     }
+ 
+-    public SoundDefinition kaboom() {
++    public SoundDefinition cauldronCookLoop() {
++        return this.cauldronCookLoop;
++    }
++
++    public SoundDefinition cauldronMixLoop() {
++        return this.cauldronMixLoop;
++    }
++
++    public SoundDefinition distilleryAmbient() {
++        return this.distilleryAmbient;
++    }
++
++    public SoundDefinition kaboom() {
+         return this.kaboom;
+     }
+ 
+
+diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/BukkitCauldron.java b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/BukkitCauldron.java
+--- a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/BukkitCauldron.java
++++ b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/BukkitCauldron.java
+@@ -144,7 +144,8 @@
+             if (waterColorer != null) {
+                 setWaterText(waterColorer);
+             }
+-            this.playBrewingEffects();
++            this.playBrewingEffects();
++            this.playHorizonProcessEffects(bukkitLocation);
+         });
+     }
+ 
+@@ -432,7 +433,36 @@
+                 .orElseGet(() -> ColorUtil.getNextColor(baseParticleColor, convert(Config.config().cauldrons().failedParticleColor()), getBrewTime(), Moment.MINUTE * 3));
+     }
+ 
+-    public void playBrewingEffects() {
++    /**
++     * Adds a low-frequency ambience pulse while the cauldron is actively cooking or mixing.
++     * The effect runs inside the already-loaded cauldron region and creates no entities or tasks.
++     */
++    private void playHorizonProcessEffects(Location cauldronLocation) {
++        long brewTime = getBrewTime();
++        if (brewTime <= 0L || brewTime % 80L != 0L
++                || BrewUtil.countIngredientTotal(brew.getCompletedSteps()).isEmpty()) {
++            return;
++        }
++
++        Location effectLocation = cauldronLocation.clone().add(0.5, 0.65, 0.5);
++        SoundDefinition sound = hot
++                ? Config.config().sounds().cauldronCookLoop()
++                : Config.config().sounds().cauldronMixLoop();
++        SoundPlayer.playSoundEffect(sound, Sound.Source.BLOCK, effectLocation);
++
++        World world = effectLocation.getWorld();
++        if (hot) {
++            world.spawnParticle(Particle.CAMPFIRE_COSY_SMOKE,
++                    effectLocation.clone().add(0.0, 0.55, 0.0), 1, 0.12, 0.04, 0.12, 0.001);
++            world.spawnParticle(Particle.BUBBLE,
++                    effectLocation, 2, 0.18, 0.08, 0.18, 0.01);
++        } else {
++            world.spawnParticle(Particle.BUBBLE,
++                    effectLocation, 2, 0.20, 0.08, 0.20, 0.01);
++        }
++    }
++
++    public void playBrewingEffects() {
+         Block block = getBlock();
+         World world = block.getWorld();
+         Supplier<Location> locationSupplier = () ->
+
+diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
+--- a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
++++ b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
+@@ -309,14 +309,37 @@
+                         location.getWorld(), unique.x() + 0.5, unique.y() + 0.5, unique.z() + 0.5
+                 );
+             }
+-            long particleEffectInterval = Math.max(processTime / 4L, 10L);
+-            if (timeProcessed % particleEffectInterval < 5 && mixture.brewAmount() > processedBrews) {
+-                distillateContainerLocations.stream()
+-                        .map(BukkitAdapter::toLocation)
+-                        .flatMap(Optional::stream)
+-                        .map(containerLocation -> containerLocation.add(0.5, 1.3, 0.5))
+-                        .forEach(containerLocation -> containerLocation.getWorld().spawnParticle(Particle.ENTITY_EFFECT, containerLocation, 2, Color.WHITE));
+-            }
++            boolean activelyDistilling = mixture.brewAmount() > processedBrews;
++            long particleEffectInterval = Math.max(processTime / 4L, 10L);
++            if (activelyDistilling && timeProcessed % particleEffectInterval < 5) {
++                distillateContainerLocations.stream()
++                        .map(BukkitAdapter::toLocation)
++                        .flatMap(Optional::stream)
++                        .map(containerLocation -> containerLocation.add(0.5, 1.3, 0.5))
++                        .forEach(containerLocation -> {
++                            containerLocation.getWorld().spawnParticle(Particle.ENTITY_EFFECT, containerLocation, 2, Color.WHITE);
++                            containerLocation.getWorld().spawnParticle(
++                                    Particle.CAMPFIRE_COSY_SMOKE,
++                                    containerLocation.clone().add(0.0, 0.25, 0.0),
++                                    1, 0.04, 0.08, 0.04, 0.002
++                            );
++                        });
++            }
++
++            long ambientInterval = Math.max(80L, Math.min(160L, processTime / 2L));
++            if (activelyDistilling && timeProcessed > 0L && timeProcessed % ambientInterval == 0L) {
++                SoundPlayer.playSoundEffect(
++                        Config.config().sounds().distilleryAmbient(),
++                        Sound.Source.BLOCK,
++                        location.getWorld(),
++                        unique.x() + 0.5, unique.y() + 0.5, unique.z() + 0.5
++                );
++                location.getWorld().spawnParticle(
++                        Particle.CAMPFIRE_COSY_SMOKE,
++                        location.clone().add(0.5, 1.0, 0.5),
++                        2, 0.12, 0.10, 0.12, 0.004
++                );
++            }
+         });
+     }
+ 
