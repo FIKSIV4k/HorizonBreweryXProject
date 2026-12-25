@@ -1955,3 +1955,51 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/disti
      }
  
      /**
+diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/brew/BrewAdapterAccess.java b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/brew/BrewAdapterAccess.java
+--- a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/brew/BrewAdapterAccess.java
++++ b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/brew/BrewAdapterAccess.java
+@@ -33,12 +33,14 @@
+ import java.util.Optional;
+ import java.util.Random;
+ import java.util.stream.Collectors;
++import java.util.concurrent.atomic.AtomicBoolean;
+ 
+ public class BrewAdapterAccess {
+ 
+ 
+     private static final int DATA_VERSION = 0;
+     private static final Random RANDOM = new Random();
++    private static final AtomicBoolean DECRYPTION_WARNING_LOGGED = new AtomicBoolean(false);
+ 
+     private static final NamespacedKey BREWING_STEPS = TheBrewingProject.key("steps");
+     private static final NamespacedKey BREWERY_DATA_VERSION = TheBrewingProject.key("version");
+@@ -74,9 +76,26 @@
+         if (!Objects.equals(dataVersion, DATA_VERSION)) {
+             return Optional.empty();
+         }
+-        List<BrewingStep> steps = data.has(BREWERY_CIPHERED, PersistentDataType.BOOLEAN)
+-                ? data.get(BREWING_STEPS, ListPersistentDataType.BREWING_STEP_CIPHERED_LIST)
+-                : data.get(BREWING_STEPS, ListPersistentDataType.BREWING_STEP_LIST);
++        List<BrewingStep> steps;
++        try {
++            steps = data.has(BREWERY_CIPHERED, PersistentDataType.BOOLEAN)
++                    ? data.get(BREWING_STEPS, ListPersistentDataType.BREWING_STEP_CIPHERED_LIST)
++                    : data.get(BREWING_STEPS, ListPersistentDataType.BREWING_STEP_LIST);
++        } catch (RuntimeException exception) {
++            String message = exception.getMessage();
++            boolean decryptionFailed = message != null &&
++                    (message.startsWith("[AES-GCM] Decryption failed") || message.startsWith("[DES] Decryption failed"));
++            if (!decryptionFailed) {
++                throw exception;
++            }
++            if (DECRYPTION_WARNING_LOGGED.compareAndSet(false, true)) {
++                TheBrewingProject.getInstance().getLogger().warning(
++                        "Skipped a Brewery item whose encrypted data could not be decrypted. The item was left untouched. " +
++                        "Restore the matching encryptionKey/previousEncryptionKeys from the previous config.yml to recover old brews."
++                );
++            }
++            return Optional.empty();
++        }
+         if (steps == null) {
+             return Optional.empty();
+         }
