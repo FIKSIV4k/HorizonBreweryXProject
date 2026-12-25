@@ -13,6 +13,8 @@ Target runtime: Purpur/Paper 26.2. The upstream 3.5.3 build configuration explic
 - Event-probability variables are compiled once per event-planning pass, not once for every possible event.
 - Drunk-tooltip variables are compiled once per tooltip render, not once per tooltip entry.
 - Example recipe names demonstrate MiniMessage gradients for weak/normal/excellent quality variants.
+- Rotten flesh no longer changes Brewery alcohol or toxin modifiers. A runtime guard also ignores it when an older `modifiers.yml` still contains the legacy entry.
+- Cauldrons now have low-frequency cooking/mixing sound and bubble/smoke pulses; distilleries add subtle smoke and an ambient running sound while processing.
 
 ## Gradient recipe names
 
@@ -26,6 +28,19 @@ potion-attributes:
 ~~~
 
 The workflow runs `apply-gradient-recipes.py` to add gradient examples to bundled beer and wine recipe names. Recipe IDs, ingredients, steps, effects and CustomModelData values are not changed.
+
+## Process ambience
+
+Three additional sounds are available under the existing `sounds` section in `config.yml`:
+
+~~~yaml
+sounds:
+  cauldron-cook-loop: "minecraft:block.brewing_stand.brew/0.55;0.85"
+  cauldron-mix-loop: "minecraft:block.bubble_column.upwards_ambient/0.35;0.75"
+  distillery-ambient: "minecraft:block.furnace.fire_crackle/0.35;0.8"
+~~~
+
+The defaults are intentionally quiet. Cauldron pulses are spaced 80 ticks apart; distillery ambience is rate-limited to 80–160 ticks. Effects run in the already-loaded region, create no entities, and add no repeating tasks.
 
 ## Puke settings
 
