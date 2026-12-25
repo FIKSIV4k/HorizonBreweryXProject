@@ -38,6 +38,9 @@ jobs:
           git -C tbp-source apply --check "$GITHUB_WORKSPACE/integrations/thebrewingproject-v3.5.3/horizon-tbp-3.5.3.patch"
           git -C tbp-source apply "$GITHUB_WORKSPACE/integrations/thebrewingproject-v3.5.3/horizon-tbp-3.5.3.patch"
 
+      - name: Apply example gradient recipe names
+        run: python3 "$GITHUB_WORKSPACE/integrations/thebrewingproject-v3.5.3/apply-gradient-recipes.py" "$GITHUB_WORKSPACE/tbp-source"
+
       - name: Set up Java 25
         uses: actions/setup-java@v4
         with:
