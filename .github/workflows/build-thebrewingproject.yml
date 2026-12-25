@@ -1,0 +1,61 @@
+name: Build TheBrewingProject 3.5.3 (Horizon)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "thebrewingproject/**"
+    paths:
+      - "integrations/thebrewingproject-v3.5.3/**"
+      - ".github/workflows/build-thebrewingproject.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "integrations/thebrewingproject-v3.5.3/**"
+      - ".github/workflows/build-thebrewingproject.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Horizon patch
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream TheBrewingProject 3.5.3
+        uses: actions/checkout@v4
+        with:
+          repository: BreweryTeam/TheBrewingProject
+          ref: v3.5.3
+          path: tbp-source
+          fetch-depth: 0
+
+      - name: Validate and apply Horizon patch
+        run: |
+          git -C tbp-source apply --check "$GITHUB_WORKSPACE/integrations/thebrewingproject-v3.5.3/horizon-tbp-3.5.3.patch"
+          git -C tbp-source apply "$GITHUB_WORKSPACE/integrations/thebrewingproject-v3.5.3/horizon-tbp-3.5.3.patch"
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Test and build patched plugin
+        working-directory: tbp-source
+        env:
+          VERSION: v3.5.3-horizon.1
+        run: ./gradlew --no-daemon clean :bukkit-impl:shadowJar
+
+      - name: Upload patched plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheBrewingProject-Horizon-3.5.3
+          path: tbp-source/bukkit-impl/build/libs/*.jar
+          if-no-files-found: error
