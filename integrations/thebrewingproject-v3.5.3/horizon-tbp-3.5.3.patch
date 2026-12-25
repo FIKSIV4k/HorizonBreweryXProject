@@ -1,0 +1,2004 @@
+diff --git a/core/src/main/java/dev/jsinco/brewery/configuration/PukeSection.java b/core/src/main/java/dev/jsinco/brewery/configuration/PukeSection.java
+--- a/core/src/main/java/dev/jsinco/brewery/configuration/PukeSection.java
++++ b/core/src/main/java/dev/jsinco/brewery/configuration/PukeSection.java
+@@ -1,26 +1,45 @@
+-package dev.jsinco.brewery.configuration;
+-
+-import dev.jsinco.brewery.api.moment.Moment;
+-import dev.jsinco.brewery.time.Duration;
+-import eu.okaeri.configs.OkaeriConfig;
+-import eu.okaeri.configs.annotation.Comment;
+-import eu.okaeri.configs.annotation.CustomKey;
+-
+-public class PukeSection extends OkaeriConfig {
+-
+-    @Comment("How long should the puke items live")
+-    @CustomKey("despawn-rate")
+-    private Duration.Ticks pukeDespawnTime = new Duration.Ticks(6 * Moment.SECOND);
+-
+-    @Comment("How long should the player puke")
+-    @CustomKey("puke-time")
+-    private Duration.Ticks pukeTime = new Duration.Ticks(4 * Moment.SECOND);
+-
+-    public Duration.Ticks pukeDespawnTime() {
+-        return pukeDespawnTime;
+-    }
+-
+-    public Duration.Ticks pukeTime() {
+-        return pukeTime;
+-    }
+-}
++package dev.jsinco.brewery.configuration;
++
++import dev.jsinco.brewery.api.moment.Moment;
++import dev.jsinco.brewery.time.Duration;
++import eu.okaeri.configs.OkaeriConfig;
++import eu.okaeri.configs.annotation.Comment;
++import eu.okaeri.configs.annotation.CustomKey;
++
++import java.util.List;
++
++public class PukeSection extends OkaeriConfig {
++
++    @Comment("How long should the puke items live")
++    @CustomKey("despawn-rate")
++    private Duration.Ticks pukeDespawnTime = new Duration.Ticks(6 * Moment.SECOND);
++
++    @Comment("How long should the player puke")
++    @CustomKey("puke-time")
++    private Duration.Ticks pukeTime = new Duration.Ticks(4 * Moment.SECOND);
++
++    @Comment("Which items are spawned as puke. Any valid block item is accepted.")
++    @CustomKey("materials")
++    private List<String> pukeMaterials = List.of("SOUL_SAND", "MOSS_BLOCK");
++
++    @Comment({"Ticks between spawned puke items. Higher values reduce temporary item entities.",
++            "Default 2 means half as many item entities as the original 1-tick interval."})
++    @CustomKey("spawn-interval-ticks")
++    private int pukeSpawnIntervalTicks = 2;
++
++    public Duration.Ticks pukeDespawnTime() {
++        return pukeDespawnTime;
++    }
++
++    public Duration.Ticks pukeTime() {
++        return pukeTime;
++    }
++
++    public List<String> pukeMaterials() {
++        return List.copyOf(pukeMaterials);
++    }
++
++    public int pukeSpawnIntervalTicks() {
++        return Math.max(1, pukeSpawnIntervalTicks);
++    }
++}
+
+diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/effect/named/PukeNamedExecutable.java b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/effect/named/PukeNamedExecutable.java
+--- a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/effect/named/PukeNamedExecutable.java
++++ b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/effect/named/PukeNamedExecutable.java
+@@ -1,105 +1,160 @@
+-package dev.jsinco.brewery.bukkit.effect.named;
+-
+-import dev.jsinco.brewery.api.event.EventPropertyExecutable;
+-import dev.jsinco.brewery.api.event.EventStepProperty;
+-import dev.jsinco.brewery.api.event.NamedDrunkEvent;
+-import dev.jsinco.brewery.bukkit.Statistics;
+-import dev.jsinco.brewery.bukkit.TheBrewingProject;
+-import dev.jsinco.brewery.configuration.EventSection;
+-import dev.jsinco.brewery.configuration.features.FeatureFlag;
+-import dev.jsinco.brewery.configuration.features.FeaturesConfig;
+-import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+-import org.bukkit.Bukkit;
+-import org.bukkit.Location;
+-import org.bukkit.Material;
+-import org.bukkit.NamespacedKey;
+-import org.bukkit.World;
+-import org.bukkit.configuration.file.YamlConfiguration;
+-import org.bukkit.entity.Item;
+-import org.bukkit.entity.Player;
+-import org.bukkit.inventory.ItemStack;
+-import org.bukkit.persistence.PersistentDataType;
+-import org.bukkit.util.Vector;
+-import org.jspecify.annotations.NonNull;
+-import org.jspecify.annotations.Nullable;
+-
+-import java.util.List;
+-import java.util.UUID;
+-
+-public class PukeNamedExecutable implements EventPropertyExecutable {
+-
+-    public static final NamespacedKey PUKE_ITEM = new NamespacedKey("brewery", "puke");
+-
+-    @Override
+-    public @NonNull ExecutionResult execute(UUID contextPlayer, List<EventStepProperty> eventStepProperties) {
+-        Player player = Bukkit.getPlayer(contextPlayer);
+-        if (player == null) {
+-            return ExecutionResult.CONTINUE;
+-        }
+-        int pukeTimeTicks = (int) EventSection.events().puke().pukeTime().durationTicks();
+-        PukeHandler pukeHandler = new PukeHandler(pukeTimeTicks, player);
+-        TheBrewingProject.getInstance().getActiveEventsRegistry().registerActiveEvent(player.getUniqueId(), NamedDrunkEvent.fromKey("puke"), pukeTimeTicks);
+-        player.getScheduler().runAtFixedRate(TheBrewingProject.getInstance(), pukeHandler::tick, null, 1, 1);
+-        return ExecutionResult.CONTINUE;
+-    }
+-
+-    @Override
+-    public EventStepProperty toProperty() {
+-        return NamedDrunkEvent.fromKey("puke");
+-    }
+-
+-
+-    static class PukeHandler {
+-        private int countDown;
+-        private final Player player;
+-
+-        PukeHandler(int pukingTicks, Player player) {
+-            Statistics.registerPukedItems(pukingTicks);
+-            this.countDown = pukingTicks;
+-            this.player = player;
+-        }
+-
+-
+-        public void tick(ScheduledTask task) {
+-            if (!player.isOnline() || countDown-- <= 0 || !FeaturesConfig.test(FeatureFlag.BREW_EFFECTS, player.getWorld().getName())) {
+-                task.cancel();
+-                return;
+-            }
+-            Location loc = player.getLocation();
+-            loc.setY(loc.getY() + 1.1);
+-            loc.setPitch(player.getPitch() + RANDOM.nextInt(-10, 11));
+-            loc.setYaw(player.getYaw() + RANDOM.nextInt(-10, 11));
+-            Vector direction = loc.getDirection();
+-            direction.multiply(0.5);
+-            loc.add(direction);
+-            Item item = player.getWorld().dropItem(loc, new ItemStack(Material.SOUL_SAND));
+-            item.setVelocity(direction);
+-            item.setPersistent(false);
+-            item.setCanPlayerPickup(false);
+-            item.setCanMobPickup(false);
+-            item.setPickupDelay(32767);
+-            item.getPersistentDataContainer().set(PUKE_ITEM, PersistentDataType.BOOLEAN, true);
+-
+-            World world = loc.getWorld();
+-
+-            @SuppressWarnings("removal")
+-            YamlConfiguration spigotConfig = Bukkit.spigot().getConfig(); // Deprecated but no obvious replacement by paper yet?
+-            int worldDespawnRate = spigotConfig.getInt("world-settings." + world.getName() + ".item-despawn-rate", -1);
+-            if (worldDespawnRate < 0) {
+-                worldDespawnRate = spigotConfig.getInt("world-settings.default.item-despawn-rate", 6000);
+-            }
+-            int despawnRate = Math.max((int) EventSection.events().puke().pukeDespawnTime().durationTicks(), 4);
+-            item.setTicksLived(worldDespawnRate - despawnRate + RANDOM.nextInt(-despawnRate / 2, despawnRate / 2 + 1));
+-        }
+-    }
+-
+-    @Override
+-    public int priority() {
+-        return -1;
+-    }
+-
+-    @Override
+-    public EventPropertyExecutable withSkipPoint(@Nullable EventPropertyExecutable point) {
+-        return this; // NO-OP
+-    }
+-}
++package dev.jsinco.brewery.bukkit.effect.named;
++
++import dev.jsinco.brewery.api.event.EventPropertyExecutable;
++import dev.jsinco.brewery.api.event.EventStepProperty;
++import dev.jsinco.brewery.api.event.NamedDrunkEvent;
++import dev.jsinco.brewery.bukkit.Statistics;
++import dev.jsinco.brewery.bukkit.TheBrewingProject;
++import dev.jsinco.brewery.configuration.EventSection;
++import dev.jsinco.brewery.configuration.features.FeatureFlag;
++import dev.jsinco.brewery.configuration.features.FeaturesConfig;
++import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
++import org.bukkit.Bukkit;
++import org.bukkit.Location;
++import org.bukkit.Material;
++import org.bukkit.NamespacedKey;
++import org.bukkit.World;
++import org.bukkit.configuration.file.YamlConfiguration;
++import org.bukkit.entity.Item;
++import org.bukkit.entity.Player;
++import org.bukkit.inventory.ItemStack;
++import org.bukkit.persistence.PersistentDataType;
++import org.bukkit.util.Vector;
++import org.jspecify.annotations.NonNull;
++import org.jspecify.annotations.Nullable;
++
++import java.util.List;
++import java.util.UUID;
++
++public class PukeNamedExecutable implements EventPropertyExecutable {
++
++    public static final NamespacedKey PUKE_ITEM = new NamespacedKey("brewery", "puke");
++
++    @Override
++    public @NonNull ExecutionResult execute(UUID contextPlayer, List<EventStepProperty> eventStepProperties) {
++        Player player = Bukkit.getPlayer(contextPlayer);
++        if (player == null) {
++            return ExecutionResult.CONTINUE;
++        }
++        int pukeTimeTicks = (int) EventSection.events().puke().pukeTime().durationTicks();
++        int spawnIntervalTicks = EventSection.events().puke().pukeSpawnIntervalTicks();
++        int pukeDespawnTicks = (int) EventSection.events().puke().pukeDespawnTime().durationTicks();
++        PukeHandler pukeHandler = new PukeHandler(
++                pukeTimeTicks,
++                spawnIntervalTicks,
++                EventSection.events().puke().pukeMaterials(),
++                pukeDespawnTicks,
++                player
++        );
++        TheBrewingProject.getInstance().getActiveEventsRegistry().registerActiveEvent(player.getUniqueId(), NamedDrunkEvent.fromKey("puke"), pukeTimeTicks);
++        player.getScheduler().runAtFixedRate(
++                TheBrewingProject.getInstance(), pukeHandler::tick, null, 1, spawnIntervalTicks
++        );
++        return ExecutionResult.CONTINUE;
++    }
++
++    @Override
++    public EventStepProperty toProperty() {
++        return NamedDrunkEvent.fromKey("puke");
++    }
++
++
++    static class PukeHandler {
++        private int countDown;
++        private final Player player;
++        private final int spawnIntervalTicks;
++        private final int pukeDespawnTicks;
++        private final List<Material> pukeMaterials;
++        private String cachedWorldName;
++        private int cachedWorldDespawnRate = 6000;
++
++        PukeHandler(int pukingTicks, int spawnIntervalTicks, List<String> materialNames,
++                    int pukeDespawnTicks, Player player) {
++            this.countDown = Math.max(0, pukingTicks);
++            this.spawnIntervalTicks = Math.max(1, spawnIntervalTicks);
++            this.pukeDespawnTicks = Math.max(4, pukeDespawnTicks);
++            this.player = player;
++
++            List<Material> configuredMaterials = materialNames == null ? List.of() : materialNames.stream()
++                    .map(Material::matchMaterial)
++                    .filter(material -> material != null && material.isItem() && material.isBlock())
++                    .distinct()
++                    .toList();
++            this.pukeMaterials = configuredMaterials.isEmpty()
++                    ? List.of(Material.SOUL_SAND, Material.MOSS_BLOCK)
++                    : configuredMaterials;
++
++            int expectedItems = this.countDown == 0
++                    ? 0
++                    : 1 + (this.countDown - 1) / this.spawnIntervalTicks;
++            Statistics.registerPukedItems(expectedItems);
++            updateWorldDespawnRate(player.getWorld());
++        }
++
++        public void tick(ScheduledTask task) {
++            if (!player.isOnline() || countDown <= 0 ||
++                    !FeaturesConfig.test(FeatureFlag.BREW_EFFECTS, player.getWorld().getName())) {
++                task.cancel();
++                return;
++            }
++
++            countDown = Math.max(0, countDown - spawnIntervalTicks);
++            World world = player.getWorld();
++            updateWorldDespawnRate(world);
++
++            Location loc = player.getLocation();
++            loc.setY(loc.getY() + 1.1);
++            loc.setPitch(player.getPitch() + RANDOM.nextInt(-10, 11));
++            loc.setYaw(player.getYaw() + RANDOM.nextInt(-10, 11));
++            Vector direction = loc.getDirection().multiply(0.5);
++            loc.add(direction);
++
++            Material pukeMaterial = pukeMaterials.get(RANDOM.nextInt(pukeMaterials.size()));
++            Item item = world.dropItem(loc, new ItemStack(pukeMaterial));
++            item.setVelocity(direction);
++            item.setPersistent(false);
++            item.setCanPlayerPickup(false);
++            item.setCanMobPickup(false);
++            item.setPickupDelay(32767);
++            item.getPersistentDataContainer().set(PUKE_ITEM, PersistentDataType.BOOLEAN, true);
++
++            int maxTicksLived = Math.max(0, cachedWorldDespawnRate - 1);
++            int spread = Math.min(pukeDespawnTicks / 2, maxTicksLived / 2);
++            int randomOffset = RANDOM.nextInt(-spread, spread + 1);
++            int ticksLived = cachedWorldDespawnRate - pukeDespawnTicks + randomOffset;
++            item.setTicksLived(Math.max(0, Math.min(maxTicksLived, ticksLived)));
++        }
++
++        /**
++         * Spigot's item-despawn configuration is stable during a short puke event.
++         * Read it once per world, not once for every spawned item entity.
++         */
++        private void updateWorldDespawnRate(World world) {
++            String worldName = world.getName();
++            if (worldName.equals(cachedWorldName)) {
++                return;
++            }
++
++            @SuppressWarnings("removal")
++            YamlConfiguration spigotConfig = Bukkit.spigot().getConfig();
++            int worldDespawnRate = spigotConfig.getInt(
++                    "world-settings." + worldName + ".item-despawn-rate", -1
++            );
++            if (worldDespawnRate < 0) {
++                worldDespawnRate = spigotConfig.getInt("world-settings.default.item-despawn-rate", 6000);
++            }
++
++            cachedWorldName = worldName;
++            cachedWorldDespawnRate = Math.max(1, worldDespawnRate);
++        }
++    }
++    @Override
++    public int priority() {
++        return -1;
++    }
++
++    @Override
++    public EventPropertyExecutable withSkipPoint(@Nullable EventPropertyExecutable point) {
++        return this; // NO-OP
++    }
++}
+
+diff --git a/core/src/main/java/dev/jsinco/brewery/effect/DrunksManagerImpl.java b/core/src/main/java/dev/jsinco/brewery/effect/DrunksManagerImpl.java
+--- a/core/src/main/java/dev/jsinco/brewery/effect/DrunksManagerImpl.java
++++ b/core/src/main/java/dev/jsinco/brewery/effect/DrunksManagerImpl.java
+@@ -1,325 +1,326 @@
+-package dev.jsinco.brewery.effect;
+-
+-import dev.jsinco.brewery.api.effect.DrunkState;
+-import dev.jsinco.brewery.api.effect.DrunksManager;
+-import dev.jsinco.brewery.api.effect.ModifierConsume;
+-import dev.jsinco.brewery.api.effect.modifier.DrunkenModifier;
+-import dev.jsinco.brewery.api.event.CustomEventRegistry;
+-import dev.jsinco.brewery.api.event.DrunkEvent;
+-import dev.jsinco.brewery.api.event.EventData;
+-import dev.jsinco.brewery.api.moment.Moment;
+-import dev.jsinco.brewery.api.util.Logger;
+-import dev.jsinco.brewery.api.util.Pair;
+-import dev.jsinco.brewery.configuration.DrunkenModifierSection;
+-import dev.jsinco.brewery.configuration.EventSection;
+-import dev.jsinco.brewery.configuration.features.FeatureFlag;
+-import dev.jsinco.brewery.configuration.features.FeaturesConfig;
+-import dev.jsinco.brewery.database.PersistenceException;
+-import dev.jsinco.brewery.database.PersistenceSupplier;
+-import dev.jsinco.brewery.database.session.DrunkenStateSession;
+-import dev.jsinco.brewery.util.RandomUtil;
+-import org.jspecify.annotations.NonNull;
+-import org.jspecify.annotations.Nullable;
+-
+-import java.util.ArrayList;
+-import java.util.Comparator;
+-import java.util.HashMap;
+-import java.util.HashSet;
+-import java.util.List;
+-import java.util.Map;
+-import java.util.Optional;
+-import java.util.Random;
+-import java.util.Set;
+-import java.util.UUID;
+-import java.util.concurrent.CompletableFuture;
+-import java.util.concurrent.ConcurrentHashMap;
+-import java.util.function.BiConsumer;
+-import java.util.function.Function;
+-import java.util.function.LongSupplier;
+-import java.util.function.Predicate;
+-import java.util.stream.Collectors;
+-import java.util.stream.Stream;
+-
+-public class DrunksManagerImpl<C> implements DrunksManager {
+-
+-    private final CustomEventRegistry eventRegistry;
+-    private final PersistenceSupplier<DrunkenStateSession> sessionSupplier;
+-    private final Function<EventData, Optional<DrunkEvent>> eventSupplier;
+-    private Set<EventData> allowedEvents;
+-    private Map<UUID, DrunkState> drunks = new ConcurrentHashMap<>();
+-    private LongSupplier timeSupplier;
+-    private Map<Long, Map<UUID, DrunkEvent>> events = new ConcurrentHashMap<>();
+-    private Map<UUID, Long> plannedEvents = new ConcurrentHashMap<>();
+-    private final Function<UUID, String> playerUuidToWorldName;
+-
+-    private static final Random RANDOM = new Random();
+-
+-    public DrunksManagerImpl(CustomEventRegistry registry, Set<EventData> allowedEvents,
+-                             Function<EventData, Optional<DrunkEvent>> eventSupplier, LongSupplier timeSupplier,
+-                             PersistenceSupplier<DrunkenStateSession> sessionSupplier,
+-                             Function<UUID, String> playerUuidToWorldName) {
+-        this.eventRegistry = registry;
+-        this.allowedEvents = allowedEvents;
+-        this.timeSupplier = timeSupplier;
+-        this.eventSupplier = eventSupplier;
+-        this.sessionSupplier = sessionSupplier;
+-        this.playerUuidToWorldName = playerUuidToWorldName;
+-        loadDrunkStates();
+-    }
+-
+-    private void loadDrunkStates() {
+-        try {
+-            DrunkenStateSession session = sessionSupplier.get();
+-            session.retrieveAllStates()
+-                    .thenAccept(states ->
+-                            states.forEach(state -> drunks.put(state.playerUuid(), state.state()))
+-                    ).exceptionally(Logger::logAndTrackErr);
+-        } catch (PersistenceException e) {
+-            Logger.logErr(e);
+-        }
+-    }
+-
+-    @Override
+-    public @Nullable DrunkState consume(UUID playerUuid, String modifierName, double value) {
+-        return consume(playerUuid,
+-                new ModifierConsume(
+-                        DrunkenModifierSection.modifiers().modifier(modifierName),
+-                        value
+-                ));
+-    }
+-
+-    @Override
+-    public @Nullable DrunkState consume(UUID playerUuid, List<ModifierConsume> consumptions) {
+-        return this.consume(playerUuid, consumptions, timeSupplier.getAsLong());
+-    }
+-
+-    @Override
+-    public @Nullable DrunkState consume(UUID playerUuid, ModifierConsume modifier) {
+-        return this.consume(playerUuid, List.of(modifier));
+-    }
+-
+-    /**
+-     * @param timestamp Should be in relation to the internal clock in drunk manager
+-     */
+-    public @Nullable DrunkState consume(UUID playerUuid, List<ModifierConsume> modifiers, long timestamp) {
+-        boolean alreadyDrunk = drunks.containsKey(playerUuid);
+-        DrunkState initialState = (alreadyDrunk ? drunks.get(playerUuid).recalculate(timestamp) : new DrunkStateImpl(
+-                timestamp, -1, DrunkenModifierSection.modifiers()
+-                               .drunkenModifiers().stream()
+-                               .collect(Collectors.toUnmodifiableMap(temp -> temp, DrunkenModifier::minValue))
+-        ));
+-        DrunkState newState = initialState;
+-        // Behave exactly the same when a modifier is changing
+-        List<ModifierConsume> sortedModifiers = new ArrayList<>(modifiers);
+-        sortedModifiers.sort(
+-                Comparator.comparing(modifierConsume -> modifierConsume.modifier().name(), String::compareTo)
+-        );
+-        for (ModifierConsume modifierConsume : sortedModifiers) {
+-            if (modifierConsume.cascade()) {
+-                Pair<DrunkState, Boolean> drunkStateChange = newState.cascadeModifier(modifierConsume.modifier(), modifierConsume.value());
+-                newState = drunkStateChange.first();
+-                if (drunkStateChange.second()) {
+-                    continue;
+-                }
+-            }
+-            newState = newState.setModifier(modifierConsume.modifier(), modifierConsume.value() + newState.modifierValue(modifierConsume.modifier()));
+-        }
+-        if (newState.additionalModifierData().isEmpty() && !isPassedOut(newState)) {
+-            drunks.remove(playerUuid);
+-            if (alreadyDrunk) {
+-                try {
+-                    sessionSupplier.get().removeState(playerUuid)
+-                            .exceptionally(Logger::logAndTrackErr);
+-                } catch (PersistenceException e) {
+-                    Logger.logErr(e);
+-                }
+-            }
+-            return null;
+-        }
+-        drunks.put(playerUuid, newState);
+-        planEvent(playerUuid);
+-        updateState(playerUuid, alreadyDrunk, newState, initialState);
+-        return newState;
+-    }
+-
+-    @Override
+-    public @Nullable DrunkState getDrunkState(UUID playerUuid) {
+-        if (!drunks.containsKey(playerUuid)) {
+-            return null;
+-        }
+-        DrunkState drunkState = drunks.get(playerUuid);
+-        long previousTimestamp = drunkState.timestamp();
+-        DrunkState recalculated;
+-        if (!FeaturesConfig.test(FeatureFlag.MODIFIER_CHANGE, playerUuidToWorldName.apply(playerUuid))) {
+-            recalculated = moveTimestampToNow(drunkState);
+-        } else {
+-            recalculated = drunkState.recalculate(timeSupplier.getAsLong());
+-        }
+-        if (recalculated.additionalModifierData().isEmpty()) {
+-            clear(playerUuid);
+-            return null;
+-        }
+-        if (previousTimestamp + 20 * Moment.SECOND < recalculated.timestamp()) {
+-            drunks.put(playerUuid, recalculated);
+-            updateState(playerUuid, true, recalculated, drunkState);
+-        }
+-        return recalculated;
+-    }
+-
+-    private void updateState(UUID playerUuid, boolean alreadyDrunk, DrunkState newState, DrunkState oldState) {
+-        DrunkenStateSession session;
+-        try {
+-            session = sessionSupplier.get();
+-        } catch (PersistenceException e) {
+-            Logger.logErr(e);
+-            return;
+-        }
+-        CompletableFuture<Void> future;
+-        if (alreadyDrunk) {
+-            future = session.updateState(newState, playerUuid);
+-        } else {
+-            future = session.insertState(newState, playerUuid);
+-        }
+-        Set<DrunkenModifier> allModifiers = Stream.concat(oldState.additionalModifierData().stream(), newState.additionalModifierData().stream())
+-                .map(Pair::first)
+-                .collect(Collectors.toSet());
+-        Map<DrunkenModifier, Double> newModifiers = newState.modifiers();
+-        future.thenAcceptAsync(ignored -> {
+-            for (DrunkenModifier modifier : allModifiers) {
+-                if (newModifiers.get(modifier) != modifier.minValue()) {
+-                    session.insertModifier(modifier, newModifiers.get(modifier), playerUuid)
+-                            .exceptionally(Logger::logAndTrackErr);
+-                }
+-                if (newModifiers.get(modifier) == modifier.minValue()) {
+-                    session.removeModifier(modifier, playerUuid)
+-                            .exceptionally(Logger::logAndTrackErr);
+-                }
+-            }
+-        }).exceptionally(Logger::logAndTrackErr);
+-    }
+-
+-    @Override
+-    public void reset(@NonNull Set<EventData> allowedEvents) {
+-        plannedEvents.clear();
+-        drunks.clear();
+-        this.allowedEvents = allowedEvents;
+-        events.clear();
+-        loadDrunkStates();
+-        drunks.keySet().forEach(this::planEvent);
+-    }
+-
+-    @Override
+-    public void clear(@NonNull UUID playerUuid) {
+-        Long plannedEventTime = plannedEvents.remove(playerUuid);
+-        drunks.remove(playerUuid);
+-        try {
+-            sessionSupplier.get().removeState(playerUuid)
+-                    .exceptionally(Logger::logAndTrackErr);
+-        } catch (PersistenceException e) {
+-            Logger.logErr(e);
+-        }
+-        if (plannedEventTime == null) {
+-            return;
+-        }
+-        if (events.containsKey(plannedEventTime)) {
+-            events.get(plannedEventTime).remove(playerUuid);
+-        }
+-    }
+-
+-    public void tick(BiConsumer<UUID, DrunkEvent> action, Predicate<UUID> onlinePredicate) {
+-        Map<UUID, DrunkEvent> currentEvents = events.remove(timeSupplier.getAsLong());
+-        if (currentEvents == null) {
+-            return;
+-        }
+-        Set<UUID> toRemove = new HashSet<>();
+-        for (UUID currentEvent : currentEvents.keySet()) {
+-            if (!drunks.containsKey(currentEvent)) {
+-                toRemove.add(currentEvent);
+-            }
+-        }
+-        currentEvents.forEach((key, value) -> plannedEvents.remove(key));
+-        toRemove.forEach(currentEvents::remove);
+-        currentEvents.forEach(action);
+-        currentEvents.keySet()
+-                .stream()
+-                .filter(onlinePredicate)
+-                .forEach(this::planEvent);
+-    }
+-
+-    @Override
+-    public void planEvent(@NonNull UUID playerUuid) {
+-        DrunkState drunkState = getDrunkState(playerUuid);
+-        if (drunkState == null) {
+-            return;
+-        }
+-        List<Pair<DrunkEvent, Double>> drunkEvents = allowedEvents.stream()
+-                .map(eventSupplier)
+-                .flatMap(Optional::stream)
+-                .map(drunkEvent -> new Pair<>(drunkEvent, drunkEvent.probability().evaluate(DrunkStateImpl.compileVariables(drunkState.modifiers(), null, 0D))))
+-                .filter(drunkEvent -> drunkEvent.second().enabled())
+-                .map(drunkEvent -> new Pair<>(drunkEvent.first(), drunkEvent.second().probability()))
+-                .filter(drunkEvent -> drunkEvent.second() > 0)
+-                .toList();
+-        if (drunkEvents.isEmpty()) {
+-            return;
+-        }
+-        double cumulativeSum = drunkEvents.stream()
+-                .map(Pair::second)
+-                .reduce(0D, Double::sum);
+-        DrunkEvent drunkEvent = RandomUtil.randomWeighted(drunkEvents, Pair::second).first();
+-        double value = (double) 20 / cumulativeSum;
+-        long time = (long) (timeSupplier.getAsLong() + Math.max(1, RANDOM.nextGaussian(value, value / 2)));
+-        if (plannedEvents.containsKey(playerUuid)) {
+-            if (plannedEvents.get(playerUuid) < time) {
+-                return;
+-            }
+-            events.get(plannedEvents.get(playerUuid)).remove(playerUuid);
+-        }
+-        events.computeIfAbsent(time, ignored -> new HashMap<>()).put(playerUuid, drunkEvent);
+-        plannedEvents.put(playerUuid, time);
+-    }
+-
+-    @Override
+-    public void registerPassedOut(@NonNull UUID playerUuid) {
+-        drunks.computeIfPresent(playerUuid, (ignored, drunkState) -> drunkState.withPassOut(timeSupplier.getAsLong()));
+-    }
+-
+-    @Override
+-    public boolean isPassedOut(@NonNull UUID playerUUID) {
+-        return drunks.containsKey(playerUUID) && isPassedOut(drunks.get(playerUUID));
+-    }
+-
+-    private boolean isPassedOut(DrunkState drunkState) {
+-        long passOutTimeStamp = drunkState.kickedTimestamp();
+-        if (passOutTimeStamp == -1) {
+-            return false;
+-        }
+-        return passOutTimeStamp + EventSection.events().passOutTime().durationTicks() > timeSupplier.getAsLong();
+-    }
+-
+-    @Override
+-    public @Nullable Pair<DrunkEvent, Long> getPlannedEvent(@NonNull UUID playerUUID) {
+-        Long time = plannedEvents.get(playerUUID);
+-        if (time == null) {
+-            return null;
+-        }
+-        return new Pair<>(events.get(time).get(playerUUID), time);
+-    }
+-
+-    public void freezeDrunkState(UUID playerUuid) {
+-        DrunkState drunkState = drunks.get(playerUuid);
+-        if (drunkState == null) {
+-            return;
+-        }
+-        updateState(
+-                playerUuid,
+-                true,
+-                moveTimestampToNow(drunkState),
+-                drunkState
+-        );
+-    }
+-
+-    private DrunkState moveTimestampToNow(DrunkState drunkState) {
+-        return new DrunkStateImpl(timeSupplier.getAsLong(), drunkState.kickedTimestamp(), drunkState.modifiers());
+-    }
+-}
++package dev.jsinco.brewery.effect;
++
++import dev.jsinco.brewery.api.effect.DrunkState;
++import dev.jsinco.brewery.api.effect.DrunksManager;
++import dev.jsinco.brewery.api.effect.ModifierConsume;
++import dev.jsinco.brewery.api.effect.modifier.DrunkenModifier;
++import dev.jsinco.brewery.api.event.CustomEventRegistry;
++import dev.jsinco.brewery.api.event.DrunkEvent;
++import dev.jsinco.brewery.api.event.EventData;
++import dev.jsinco.brewery.api.moment.Moment;
++import dev.jsinco.brewery.api.util.Logger;
++import dev.jsinco.brewery.api.util.Pair;
++import dev.jsinco.brewery.configuration.DrunkenModifierSection;
++import dev.jsinco.brewery.configuration.EventSection;
++import dev.jsinco.brewery.configuration.features.FeatureFlag;
++import dev.jsinco.brewery.configuration.features.FeaturesConfig;
++import dev.jsinco.brewery.database.PersistenceException;
++import dev.jsinco.brewery.database.PersistenceSupplier;
++import dev.jsinco.brewery.database.session.DrunkenStateSession;
++import dev.jsinco.brewery.util.RandomUtil;
++import org.jspecify.annotations.NonNull;
++import org.jspecify.annotations.Nullable;
++
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Optional;
++import java.util.Random;
++import java.util.Set;
++import java.util.UUID;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.ConcurrentHashMap;
++import java.util.function.BiConsumer;
++import java.util.function.Function;
++import java.util.function.LongSupplier;
++import java.util.function.Predicate;
++import java.util.stream.Collectors;
++import java.util.stream.Stream;
++
++public class DrunksManagerImpl<C> implements DrunksManager {
++
++    private final CustomEventRegistry eventRegistry;
++    private final PersistenceSupplier<DrunkenStateSession> sessionSupplier;
++    private final Function<EventData, Optional<DrunkEvent>> eventSupplier;
++    private Set<EventData> allowedEvents;
++    private Map<UUID, DrunkState> drunks = new ConcurrentHashMap<>();
++    private LongSupplier timeSupplier;
++    private Map<Long, Map<UUID, DrunkEvent>> events = new ConcurrentHashMap<>();
++    private Map<UUID, Long> plannedEvents = new ConcurrentHashMap<>();
++    private final Function<UUID, String> playerUuidToWorldName;
++
++    private static final Random RANDOM = new Random();
++
++    public DrunksManagerImpl(CustomEventRegistry registry, Set<EventData> allowedEvents,
++                             Function<EventData, Optional<DrunkEvent>> eventSupplier, LongSupplier timeSupplier,
++                             PersistenceSupplier<DrunkenStateSession> sessionSupplier,
++                             Function<UUID, String> playerUuidToWorldName) {
++        this.eventRegistry = registry;
++        this.allowedEvents = allowedEvents;
++        this.timeSupplier = timeSupplier;
++        this.eventSupplier = eventSupplier;
++        this.sessionSupplier = sessionSupplier;
++        this.playerUuidToWorldName = playerUuidToWorldName;
++        loadDrunkStates();
++    }
++
++    private void loadDrunkStates() {
++        try {
++            DrunkenStateSession session = sessionSupplier.get();
++            session.retrieveAllStates()
++                    .thenAccept(states ->
++                            states.forEach(state -> drunks.put(state.playerUuid(), state.state()))
++                    ).exceptionally(Logger::logAndTrackErr);
++        } catch (PersistenceException e) {
++            Logger.logErr(e);
++        }
++    }
++
++    @Override
++    public @Nullable DrunkState consume(UUID playerUuid, String modifierName, double value) {
++        return consume(playerUuid,
++                new ModifierConsume(
++                        DrunkenModifierSection.modifiers().modifier(modifierName),
++                        value
++                ));
++    }
++
++    @Override
++    public @Nullable DrunkState consume(UUID playerUuid, List<ModifierConsume> consumptions) {
++        return this.consume(playerUuid, consumptions, timeSupplier.getAsLong());
++    }
++
++    @Override
++    public @Nullable DrunkState consume(UUID playerUuid, ModifierConsume modifier) {
++        return this.consume(playerUuid, List.of(modifier));
++    }
++
++    /**
++     * @param timestamp Should be in relation to the internal clock in drunk manager
++     */
++    public @Nullable DrunkState consume(UUID playerUuid, List<ModifierConsume> modifiers, long timestamp) {
++        boolean alreadyDrunk = drunks.containsKey(playerUuid);
++        DrunkState initialState = (alreadyDrunk ? drunks.get(playerUuid).recalculate(timestamp) : new DrunkStateImpl(
++                timestamp, -1, DrunkenModifierSection.modifiers()
++                               .drunkenModifiers().stream()
++                               .collect(Collectors.toUnmodifiableMap(temp -> temp, DrunkenModifier::minValue))
++        ));
++        DrunkState newState = initialState;
++        // Behave exactly the same when a modifier is changing
++        List<ModifierConsume> sortedModifiers = new ArrayList<>(modifiers);
++        sortedModifiers.sort(
++                Comparator.comparing(modifierConsume -> modifierConsume.modifier().name(), String::compareTo)
++        );
++        for (ModifierConsume modifierConsume : sortedModifiers) {
++            if (modifierConsume.cascade()) {
++                Pair<DrunkState, Boolean> drunkStateChange = newState.cascadeModifier(modifierConsume.modifier(), modifierConsume.value());
++                newState = drunkStateChange.first();
++                if (drunkStateChange.second()) {
++                    continue;
++                }
++            }
++            newState = newState.setModifier(modifierConsume.modifier(), modifierConsume.value() + newState.modifierValue(modifierConsume.modifier()));
++        }
++        if (newState.additionalModifierData().isEmpty() && !isPassedOut(newState)) {
++            drunks.remove(playerUuid);
++            if (alreadyDrunk) {
++                try {
++                    sessionSupplier.get().removeState(playerUuid)
++                            .exceptionally(Logger::logAndTrackErr);
++                } catch (PersistenceException e) {
++                    Logger.logErr(e);
++                }
++            }
++            return null;
++        }
++        drunks.put(playerUuid, newState);
++        planEvent(playerUuid);
++        updateState(playerUuid, alreadyDrunk, newState, initialState);
++        return newState;
++    }
++
++    @Override
++    public @Nullable DrunkState getDrunkState(UUID playerUuid) {
++        if (!drunks.containsKey(playerUuid)) {
++            return null;
++        }
++        DrunkState drunkState = drunks.get(playerUuid);
++        long previousTimestamp = drunkState.timestamp();
++        DrunkState recalculated;
++        if (!FeaturesConfig.test(FeatureFlag.MODIFIER_CHANGE, playerUuidToWorldName.apply(playerUuid))) {
++            recalculated = moveTimestampToNow(drunkState);
++        } else {
++            recalculated = drunkState.recalculate(timeSupplier.getAsLong());
++        }
++        if (recalculated.additionalModifierData().isEmpty()) {
++            clear(playerUuid);
++            return null;
++        }
++        if (previousTimestamp + 20 * Moment.SECOND < recalculated.timestamp()) {
++            drunks.put(playerUuid, recalculated);
++            updateState(playerUuid, true, recalculated, drunkState);
++        }
++        return recalculated;
++    }
++
++    private void updateState(UUID playerUuid, boolean alreadyDrunk, DrunkState newState, DrunkState oldState) {
++        DrunkenStateSession session;
++        try {
++            session = sessionSupplier.get();
++        } catch (PersistenceException e) {
++            Logger.logErr(e);
++            return;
++        }
++        CompletableFuture<Void> future;
++        if (alreadyDrunk) {
++            future = session.updateState(newState, playerUuid);
++        } else {
++            future = session.insertState(newState, playerUuid);
++        }
++        Set<DrunkenModifier> allModifiers = Stream.concat(oldState.additionalModifierData().stream(), newState.additionalModifierData().stream())
++                .map(Pair::first)
++                .collect(Collectors.toSet());
++        Map<DrunkenModifier, Double> newModifiers = newState.modifiers();
++        future.thenAcceptAsync(ignored -> {
++            for (DrunkenModifier modifier : allModifiers) {
++                if (newModifiers.get(modifier) != modifier.minValue()) {
++                    session.insertModifier(modifier, newModifiers.get(modifier), playerUuid)
++                            .exceptionally(Logger::logAndTrackErr);
++                }
++                if (newModifiers.get(modifier) == modifier.minValue()) {
++                    session.removeModifier(modifier, playerUuid)
++                            .exceptionally(Logger::logAndTrackErr);
++                }
++            }
++        }).exceptionally(Logger::logAndTrackErr);
++    }
++
++    @Override
++    public void reset(@NonNull Set<EventData> allowedEvents) {
++        plannedEvents.clear();
++        drunks.clear();
++        this.allowedEvents = allowedEvents;
++        events.clear();
++        loadDrunkStates();
++        drunks.keySet().forEach(this::planEvent);
++    }
++
++    @Override
++    public void clear(@NonNull UUID playerUuid) {
++        Long plannedEventTime = plannedEvents.remove(playerUuid);
++        drunks.remove(playerUuid);
++        try {
++            sessionSupplier.get().removeState(playerUuid)
++                    .exceptionally(Logger::logAndTrackErr);
++        } catch (PersistenceException e) {
++            Logger.logErr(e);
++        }
++        if (plannedEventTime == null) {
++            return;
++        }
++        if (events.containsKey(plannedEventTime)) {
++            events.get(plannedEventTime).remove(playerUuid);
++        }
++    }
++
++    public void tick(BiConsumer<UUID, DrunkEvent> action, Predicate<UUID> onlinePredicate) {
++        Map<UUID, DrunkEvent> currentEvents = events.remove(timeSupplier.getAsLong());
++        if (currentEvents == null) {
++            return;
++        }
++        Set<UUID> toRemove = new HashSet<>();
++        for (UUID currentEvent : currentEvents.keySet()) {
++            if (!drunks.containsKey(currentEvent)) {
++                toRemove.add(currentEvent);
++            }
++        }
++        currentEvents.forEach((key, value) -> plannedEvents.remove(key));
++        toRemove.forEach(currentEvents::remove);
++        currentEvents.forEach(action);
++        currentEvents.keySet()
++                .stream()
++                .filter(onlinePredicate)
++                .forEach(this::planEvent);
++    }
++
++    @Override
++    public void planEvent(@NonNull UUID playerUuid) {
++        DrunkState drunkState = getDrunkState(playerUuid);
++        if (drunkState == null) {
++            return;
++        }
++        Map<String, Double> variables = DrunkStateImpl.compileVariables(drunkState.modifiers(), null, 0D);
++        List<Pair<DrunkEvent, Double>> drunkEvents = allowedEvents.stream()
++                .map(eventSupplier)
++                .flatMap(Optional::stream)
++                .map(drunkEvent -> new Pair<>(drunkEvent, drunkEvent.probability().evaluate(variables)))
++                .filter(drunkEvent -> drunkEvent.second().enabled())
++                .map(drunkEvent -> new Pair<>(drunkEvent.first(), drunkEvent.second().probability()))
++                .filter(drunkEvent -> drunkEvent.second() > 0)
++                .toList();
++        if (drunkEvents.isEmpty()) {
++            return;
++        }
++        double cumulativeSum = drunkEvents.stream()
++                .map(Pair::second)
++                .reduce(0D, Double::sum);
++        DrunkEvent drunkEvent = RandomUtil.randomWeighted(drunkEvents, Pair::second).first();
++        double value = (double) 20 / cumulativeSum;
++        long time = (long) (timeSupplier.getAsLong() + Math.max(1, RANDOM.nextGaussian(value, value / 2)));
++        if (plannedEvents.containsKey(playerUuid)) {
++            if (plannedEvents.get(playerUuid) < time) {
++                return;
++            }
++            events.get(plannedEvents.get(playerUuid)).remove(playerUuid);
++        }
++        events.computeIfAbsent(time, ignored -> new HashMap<>()).put(playerUuid, drunkEvent);
++        plannedEvents.put(playerUuid, time);
++    }
++
++    @Override
++    public void registerPassedOut(@NonNull UUID playerUuid) {
++        drunks.computeIfPresent(playerUuid, (ignored, drunkState) -> drunkState.withPassOut(timeSupplier.getAsLong()));
++    }
++
++    @Override
++    public boolean isPassedOut(@NonNull UUID playerUUID) {
++        return drunks.containsKey(playerUUID) && isPassedOut(drunks.get(playerUUID));
++    }
++
++    private boolean isPassedOut(DrunkState drunkState) {
++        long passOutTimeStamp = drunkState.kickedTimestamp();
++        if (passOutTimeStamp == -1) {
++            return false;
++        }
++        return passOutTimeStamp + EventSection.events().passOutTime().durationTicks() > timeSupplier.getAsLong();
++    }
++
++    @Override
++    public @Nullable Pair<DrunkEvent, Long> getPlannedEvent(@NonNull UUID playerUUID) {
++        Long time = plannedEvents.get(playerUUID);
++        if (time == null) {
++            return null;
++        }
++        return new Pair<>(events.get(time).get(playerUUID), time);
++    }
++
++    public void freezeDrunkState(UUID playerUuid) {
++        DrunkState drunkState = drunks.get(playerUuid);
++        if (drunkState == null) {
++            return;
++        }
++        updateState(
++                playerUuid,
++                true,
++                moveTimestampToNow(drunkState),
++                drunkState
++        );
++    }
++
++    private DrunkState moveTimestampToNow(DrunkState drunkState) {
++        return new DrunkStateImpl(timeSupplier.getAsLong(), drunkState.kickedTimestamp(), drunkState.modifiers());
++    }
++}
+
+diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/recipe/BukkitRecipeResult.java b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/recipe/BukkitRecipeResult.java
+--- a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/recipe/BukkitRecipeResult.java
++++ b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/recipe/BukkitRecipeResult.java
+@@ -1,382 +1,384 @@
+-package dev.jsinco.brewery.bukkit.recipe;
+-
+-import dev.jsinco.brewery.api.brew.Brew;
+-import dev.jsinco.brewery.api.brew.BrewScore;
+-import dev.jsinco.brewery.api.brew.BrewingStep;
+-import dev.jsinco.brewery.api.ingredient.UncheckedIngredient;
+-import dev.jsinco.brewery.api.recipe.RecipeEffects;
+-import dev.jsinco.brewery.api.recipe.RecipeResult;
+-import dev.jsinco.brewery.api.util.BreweryKey;
+-import dev.jsinco.brewery.api.util.Logger;
+-import dev.jsinco.brewery.bukkit.TheBrewingProject;
+-import dev.jsinco.brewery.bukkit.api.integration.IntegrationTypes;
+-import dev.jsinco.brewery.bukkit.api.integration.ItemIntegration;
+-import dev.jsinco.brewery.bukkit.brew.BrewAdapterAccess;
+-import dev.jsinco.brewery.bukkit.ingredient.BukkitIngredientManager;
+-import dev.jsinco.brewery.bukkit.ingredient.UncheckedIngredientImpl;
+-import dev.jsinco.brewery.bukkit.util.BukkitMessageUtil;
+-import dev.jsinco.brewery.configuration.BrewTooltipType;
+-import dev.jsinco.brewery.configuration.Config;
+-import dev.jsinco.brewery.configuration.DrunkenModifierSection;
+-import dev.jsinco.brewery.effect.DrunkStateImpl;
+-import dev.jsinco.brewery.util.BrewUtil;
+-import dev.jsinco.brewery.util.MessageUtil;
+-import io.papermc.paper.datacomponent.DataComponentTypes;
+-import io.papermc.paper.datacomponent.item.CustomModelData;
+-import io.papermc.paper.datacomponent.item.ItemEnchantments;
+-import io.papermc.paper.datacomponent.item.ItemLore;
+-import io.papermc.paper.datacomponent.item.PotionContents;
+-import net.kyori.adventure.key.Key;
+-import net.kyori.adventure.text.Component;
+-import net.kyori.adventure.text.format.NamedTextColor;
+-import net.kyori.adventure.text.format.TextDecoration;
+-import net.kyori.adventure.text.minimessage.MiniMessage;
+-import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+-import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+-import net.kyori.adventure.text.minimessage.translation.Argument;
+-import net.kyori.adventure.translation.GlobalTranslator;
+-import org.bukkit.Color;
+-import org.bukkit.Material;
+-import org.bukkit.NamespacedKey;
+-import org.bukkit.enchantments.Enchantment;
+-import org.bukkit.inventory.ItemStack;
+-import org.jspecify.annotations.NonNull;
+-import org.jspecify.annotations.Nullable;
+-
+-import java.util.Collection;
+-import java.util.LinkedHashSet;
+-import java.util.List;
+-import java.util.Objects;
+-import java.util.UUID;
+-import java.util.stream.Stream;
+-
+-public class BukkitRecipeResult implements RecipeResult<ItemStack> {
+-
+-    public static final @NonNull RecipeResult<ItemStack> GENERIC = new Builder()
+-            .lore(List.of())
+-            .name("Generic")
+-            .recipeEffects(RecipeEffectsImpl.GENERIC)
+-            .build();
+-    private final boolean glint;
+-    private final int customModelData;
+-    private final @Nullable NamespacedKey itemModel;
+-    private final @Nullable UncheckedIngredientImpl customId;
+-
+-    private final String name;
+-    private final List<String> lore;
+-
+-    private final RecipeEffectsImpl recipeEffects;
+-    private final Color color;
+-    private final boolean appendBrewInfoLore;
+-
+-    private BukkitRecipeResult(boolean glint, int customModelData, @Nullable NamespacedKey itemModel, RecipeEffectsImpl recipeEffects, String name, List<String> lore, Color color, boolean appendBrewInfoLore, @Nullable BreweryKey customId) {
+-        this.glint = glint;
+-        this.customModelData = customModelData;
+-        this.itemModel = itemModel;
+-        this.recipeEffects = recipeEffects;
+-        this.name = name;
+-        this.lore = lore;
+-        this.color = color;
+-        this.appendBrewInfoLore = appendBrewInfoLore;
+-        this.customId = customId == null ? null : new UncheckedIngredientImpl(customId);
+-    }
+-
+-    @Override
+-    public ItemStack newBrewItem(@NonNull BrewScore score, @NonNull Brew brew, Brew.@NonNull State state) {
+-        ItemStack itemStack = newLorelessItem();
+-        applyLore(itemStack, score, brew, state);
+-        return itemStack;
+-    }
+-
+-    @Override
+-    public ItemStack newLorelessItem() {
+-        if (itemOutputOverride() != null) {
+-            ItemStack itemStack = itemOutputOverride().retrieve()
+-                    .flatMap(BukkitIngredientManager.INSTANCE::toItem)
+-                    .orElse(null);
+-
+-            if (itemStack != null) {
+-                applyData(itemStack);
+-                return itemStack;
+-            }
+-            Logger.logErr("Invalid or uninitialized customId for recipe: " + name());
+-        }
+-        ItemStack itemStack = new ItemStack(Material.POTION);
+-        applyData(itemStack);
+-        return itemStack;
+-    }
+-
+-    @Override
+-    public RecipeEffects effects() {
+-        return recipeEffects();
+-    }
+-
+-    @Override
+-    public Component displayName() {
+-        return MiniMessage.miniMessage().deserialize(name());
+-    }
+-
+-    @Override
+-    public java.awt.Color brewColor() {
+-        return new java.awt.Color(color.asRGB());
+-    }
+-
+-    @Override
+-    public List<Component> staticLore() {
+-        return lore.stream()
+-                .map(MiniMessage.miniMessage()::deserialize)
+-                .toList();
+-    }
+-
+-    private void applyData(ItemStack itemStack) {
+-        BrewAdapterAccess.hideTooltips(itemStack);
+-        itemStack.setData(DataComponentTypes.CUSTOM_NAME, MessageUtil.miniMessage(name())
+-                .decoration(TextDecoration.ITALIC, false)
+-                .colorIfAbsent(NamedTextColor.WHITE)
+-        );
+-        if (glint()) {
+-            itemStack.setData(DataComponentTypes.ENCHANTMENTS, ItemEnchantments.itemEnchantments().add(Enchantment.MENDING, 1));
+-        }
+-        if (customModelData() > 0) {
+-            itemStack.setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData().addFloat(customModelData()).build());
+-        }
+-        if (itemModel() != null) {
+-            itemStack.setData(DataComponentTypes.ITEM_MODEL, itemModel());
+-        }
+-        recipeEffects().applyTo(itemStack);
+-        itemStack.setData(DataComponentTypes.POTION_CONTENTS, PotionContents.potionContents()
+-                .customColor(color)
+-        );
+-    }
+-
+-    private void applyLore(ItemStack itemStack, BrewScore score, Brew brew, Brew.State state) {
+-        Stream.Builder<Component> fullLoreBuilder = Stream.builder();
+-        TagResolver resolver = TagResolver.resolver(MessageUtil.recipeEffectsResolver(recipeEffects()), MessageUtil.brewScoreResolver(score));
+-        List<BrewingStep> completedSteps = brew.getCompletedSteps();
+-        for (BrewTooltipType tooltipType : Config.config().brewTooltipOrder()) {
+-            if (!appendBrewInfoLore() && BrewTooltipType.RECIPE_LORE != tooltipType) {
+-                continue;
+-            }
+-            switch (tooltipType) {
+-                case RECIPE_LORE -> lore().stream()
+-                        .map(line -> MessageUtil.miniMessage(line, MessageUtil.getScoreTagResolver(score)))
+-                        .forEach(fullLoreBuilder);
+-                case SCORE -> {
+-                    switch (state) {
+-                        case Brew.State.Brewing() ->
+-                                fullLoreBuilder.add(Component.translatable("tbp.brew.tooltip.quality-brewing", Argument.tagResolver(resolver)));
+-                        case Brew.State.Other() ->
+-                                fullLoreBuilder.add(Component.translatable("tbp.brew.tooltip.quality", Argument.tagResolver(resolver)));
+-                        case Brew.State.Seal(String ignored) ->
+-                                fullLoreBuilder.add(Component.translatable("tbp.brew.tooltip.quality-sealed", Argument.tagResolver(resolver)));
+-                    }
+-                }
+-                case MODIFIER -> applyDrunkenTooltips(state, fullLoreBuilder, resolver);
+-                case SEALED_TEXT -> {
+-                    if (state instanceof Brew.State.Seal(String message) && message != null) {
+-                        fullLoreBuilder.add(Component.translatable("tbp.brew.tooltip.volume", Argument.tagResolver(
+-                                TagResolver.resolver(resolver, Placeholder.parsed("volume", message)))
+-                        ));
+-                    }
+-                }
+-                case BREWERS -> applyBrewersTooltip(brew, fullLoreBuilder);
+-                case STEPS -> {
+-                    switch (state) {
+-                        case Brew.State.Brewing ignored -> {
+-                            MessageUtil.compileBrewInfo(completedSteps, score, false).forEach(fullLoreBuilder::add);
+-                        }
+-                        case Brew.State.Other ignored -> {
+-                            addLastStepLore(brew, fullLoreBuilder, score, state);
+-                        }
+-                        case Brew.State.Seal ignored -> {
+-                            addLastStepLore(brew, fullLoreBuilder, score, state);
+-                        }
+-                    }
+-                }
+-                case EMPTY_LINE -> fullLoreBuilder.add(Component.empty());
+-            }
+-        }
+-        itemStack.setData(DataComponentTypes.LORE, ItemLore.lore(
+-                fullLoreBuilder.build()
+-                        .map(component -> component.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE))
+-                        .map(component -> component.colorIfAbsent(NamedTextColor.GRAY))
+-                        .map(component -> GlobalTranslator.render(component, Config.config().language()))
+-                        .toList()
+-        ));
+-    }
+-
+-    private void applyBrewersTooltip(Brew brew, Stream.Builder<Component> streamBuilder) {
+-        Collection<UUID> brewers = switch (Config.config().brewersDisplay()) {
+-            case NONE -> List.of();
+-            case FIRST_STEP -> brew.getCompletedSteps().stream().findFirst()
+-                    .map(BrewingStep::brewers)
+-                    .orElseGet(LinkedHashSet::new);
+-            case LEAD_BREWER -> brew.leadBrewer().stream().toList();
+-            case LAST_STEP -> brew.lastCompletedStep()
+-                    .brewers();
+-            case ALL -> brew.getBrewers();
+-        };
+-        if (!brewers.isEmpty()) {
+-            streamBuilder.add(
+-                    MessageUtil.translated("tbp.brew.tooltip.brewer",
+-                            Placeholder.component("brewers", brewers.stream()
+-                                    .map(BukkitMessageUtil::uuidToPlayerName)
+-                                    .collect(Component.toComponent()))
+-                    ));
+-        }
+-    }
+-
+-    private void addLastStepLore(Brew brew, Stream.Builder<Component> streamBuilder, BrewScore score, Brew.State state) {
+-        int lastIndex = brew.getCompletedSteps().size() - 1;
+-        BrewingStep lastCompleted = brew.lastCompletedStep();
+-        streamBuilder.add(lastCompleted.infoDisplay(state,
+-                        MessageUtil.getBrewStepTagResolver(
+-                                lastCompleted,
+-                                score.getPartialScores(lastIndex),
+-                                score.brewDifficulty(),
+-                                BrewUtil.hasPreviousIngredientStep(brew.getCompletedSteps(), lastIndex))
+-                )
+-        );
+-    }
+-
+-    private void applyDrunkenTooltips(Brew.State state, Stream.Builder<Component> streamBuilder, TagResolver resolver) {
+-        DrunkenModifierSection.modifiers().drunkenTooltips()
+-                .stream()
+-                .filter(modifierTooltip -> modifierTooltip.filter().evaluate(DrunkStateImpl.compileVariables(recipeEffects().getModifiers(), null, 0D)) > 0)
+-                .map(modifierTooltip -> modifierTooltip.getTooltip(state))
+-                .filter(Objects::nonNull)
+-                .map(miniMessage -> MessageUtil.miniMessage(miniMessage, resolver))
+-                .forEach(streamBuilder::add);
+-    }
+-
+-    public String getName() {
+-        return this.name();
+-    }
+-
+-    public Color getColor() {
+-        return this.color;
+-    }
+-
+-    @Override
+-    public boolean glint() {
+-        return glint;
+-    }
+-
+-    @Override
+-    public int customModelData() {
+-        return customModelData;
+-    }
+-
+-    @Override
+-    public @Nullable Key itemModel() {
+-        return itemModel;
+-    }
+-
+-    @Override
+-    public @Nullable UncheckedIngredient itemOutputOverride() {
+-        return customId;
+-    }
+-
+-    @Override
+-    public String name() {
+-        return name;
+-    }
+-
+-    @Override
+-    public List<String> lore() {
+-        return lore;
+-    }
+-
+-    @Override
+-    public RecipeEffectsImpl recipeEffects() {
+-        return recipeEffects;
+-    }
+-
+-    @Override
+-    public boolean appendBrewInfoLore() {
+-        return appendBrewInfoLore;
+-    }
+-
+-    public static class Builder implements dev.jsinco.brewery.api.util.Builder<RecipeResult<ItemStack>> {
+-
+-        private boolean glint;
+-        private int customModelData;
+-        private NamespacedKey itemModel;
+-        private String name;
+-        private List<String> lore;
+-        private RecipeEffectsImpl recipeEffects;
+-        private Color color = Color.BLUE;
+-        private boolean appendBrewInfoLore = true;
+-        private BreweryKey customId;
+-
+-        public Builder glint(boolean glint) {
+-            this.glint = glint;
+-            return this;
+-        }
+-
+-        public Builder customModelData(int customModelData) {
+-            this.customModelData = customModelData;
+-            return this;
+-        }
+-
+-        public Builder itemModel(@Nullable String itemModel) {
+-            if (itemModel != null) {
+-                this.itemModel = NamespacedKey.fromString(itemModel);
+-                if (this.itemModel == null) {
+-                    throw new IllegalArgumentException("Illegal namespaced key");
+-                }
+-            }
+-            return this;
+-        }
+-
+-        public Builder recipeEffects(@NonNull RecipeEffectsImpl recipeEffects) {
+-            this.recipeEffects = Objects.requireNonNull(recipeEffects);
+-            return this;
+-        }
+-
+-        public Builder color(@NonNull Color color) {
+-            this.color = color;
+-            return this;
+-        }
+-
+-        public Builder appendBrewInfoLore(boolean appendBrewInfoLore) {
+-            this.appendBrewInfoLore = appendBrewInfoLore;
+-            return this;
+-        }
+-
+-        public Builder customId(@Nullable String customId) {
+-            if (customId == null) {
+-                this.customId = null;
+-                return this;
+-            }
+-            BreweryKey namespacedKey = BreweryKey.parse(customId, "minecraft");
+-            List<String> ids = TheBrewingProject.getInstance().getIntegrationManager().retrieve(IntegrationTypes.ITEM)
+-                    .stream().map(ItemIntegration::getId)
+-                    .toList();
+-            if (ids.contains(namespacedKey.namespace()) || "minecraft".equals(namespacedKey.namespace())) {
+-                this.customId = namespacedKey;
+-                return this;
+-            }
+-            throw new IllegalArgumentException("Unknown key, can not identify namespace: " + namespacedKey);
+-        }
+-
+-        public BukkitRecipeResult build() {
+-            Objects.requireNonNull(name, "Names not initialized, a recipe has to have names");
+-            Objects.requireNonNull(recipeEffects, "Effects not initialized, a recipe has to have effects");
+-            if (lore == null) {
+-                lore = List.of();
+-            }
+-            return new BukkitRecipeResult(glint, customModelData, itemModel, recipeEffects, name, lore, color, appendBrewInfoLore, customId);
+-        }
+-
+-        public Builder name(String name) {
+-            this.name = name;
+-            return this;
+-        }
+-
+-        public Builder lore(List<String> lore) {
+-            this.lore = lore;
+-            return this;
+-        }
+-    }
+-}
++package dev.jsinco.brewery.bukkit.recipe;
++
++import dev.jsinco.brewery.api.brew.Brew;
++import dev.jsinco.brewery.api.brew.BrewScore;
++import dev.jsinco.brewery.api.brew.BrewingStep;
++import dev.jsinco.brewery.api.ingredient.UncheckedIngredient;
++import dev.jsinco.brewery.api.recipe.RecipeEffects;
++import dev.jsinco.brewery.api.recipe.RecipeResult;
++import dev.jsinco.brewery.api.util.BreweryKey;
++import dev.jsinco.brewery.api.util.Logger;
++import dev.jsinco.brewery.bukkit.TheBrewingProject;
++import dev.jsinco.brewery.bukkit.api.integration.IntegrationTypes;
++import dev.jsinco.brewery.bukkit.api.integration.ItemIntegration;
++import dev.jsinco.brewery.bukkit.brew.BrewAdapterAccess;
++import dev.jsinco.brewery.bukkit.ingredient.BukkitIngredientManager;
++import dev.jsinco.brewery.bukkit.ingredient.UncheckedIngredientImpl;
++import dev.jsinco.brewery.bukkit.util.BukkitMessageUtil;
++import dev.jsinco.brewery.configuration.BrewTooltipType;
++import dev.jsinco.brewery.configuration.Config;
++import dev.jsinco.brewery.configuration.DrunkenModifierSection;
++import dev.jsinco.brewery.effect.DrunkStateImpl;
++import dev.jsinco.brewery.util.BrewUtil;
++import dev.jsinco.brewery.util.MessageUtil;
++import io.papermc.paper.datacomponent.DataComponentTypes;
++import io.papermc.paper.datacomponent.item.CustomModelData;
++import io.papermc.paper.datacomponent.item.ItemEnchantments;
++import io.papermc.paper.datacomponent.item.ItemLore;
++import io.papermc.paper.datacomponent.item.PotionContents;
++import net.kyori.adventure.key.Key;
++import net.kyori.adventure.text.Component;
++import net.kyori.adventure.text.format.NamedTextColor;
++import net.kyori.adventure.text.format.TextDecoration;
++import net.kyori.adventure.text.minimessage.MiniMessage;
++import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
++import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
++import net.kyori.adventure.text.minimessage.translation.Argument;
++import net.kyori.adventure.translation.GlobalTranslator;
++import org.bukkit.Color;
++import org.bukkit.Material;
++import org.bukkit.NamespacedKey;
++import org.bukkit.enchantments.Enchantment;
++import org.bukkit.inventory.ItemStack;
++import org.jspecify.annotations.NonNull;
++import org.jspecify.annotations.Nullable;
++
++import java.util.Collection;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++import java.util.UUID;
++import java.util.stream.Stream;
++
++public class BukkitRecipeResult implements RecipeResult<ItemStack> {
++
++    public static final @NonNull RecipeResult<ItemStack> GENERIC = new Builder()
++            .lore(List.of())
++            .name("Generic")
++            .recipeEffects(RecipeEffectsImpl.GENERIC)
++            .build();
++    private final boolean glint;
++    private final int customModelData;
++    private final @Nullable NamespacedKey itemModel;
++    private final @Nullable UncheckedIngredientImpl customId;
++
++    private final String name;
++    private final List<String> lore;
++
++    private final RecipeEffectsImpl recipeEffects;
++    private final Color color;
++    private final boolean appendBrewInfoLore;
++
++    private BukkitRecipeResult(boolean glint, int customModelData, @Nullable NamespacedKey itemModel, RecipeEffectsImpl recipeEffects, String name, List<String> lore, Color color, boolean appendBrewInfoLore, @Nullable BreweryKey customId) {
++        this.glint = glint;
++        this.customModelData = customModelData;
++        this.itemModel = itemModel;
++        this.recipeEffects = recipeEffects;
++        this.name = name;
++        this.lore = lore;
++        this.color = color;
++        this.appendBrewInfoLore = appendBrewInfoLore;
++        this.customId = customId == null ? null : new UncheckedIngredientImpl(customId);
++    }
++
++    @Override
++    public ItemStack newBrewItem(@NonNull BrewScore score, @NonNull Brew brew, Brew.@NonNull State state) {
++        ItemStack itemStack = newLorelessItem();
++        applyLore(itemStack, score, brew, state);
++        return itemStack;
++    }
++
++    @Override
++    public ItemStack newLorelessItem() {
++        if (itemOutputOverride() != null) {
++            ItemStack itemStack = itemOutputOverride().retrieve()
++                    .flatMap(BukkitIngredientManager.INSTANCE::toItem)
++                    .orElse(null);
++
++            if (itemStack != null) {
++                applyData(itemStack);
++                return itemStack;
++            }
++            Logger.logErr("Invalid or uninitialized customId for recipe: " + name());
++        }
++        ItemStack itemStack = new ItemStack(Material.POTION);
++        applyData(itemStack);
++        return itemStack;
++    }
++
++    @Override
++    public RecipeEffects effects() {
++        return recipeEffects();
++    }
++
++    @Override
++    public Component displayName() {
++        return MiniMessage.miniMessage().deserialize(name());
++    }
++
++    @Override
++    public java.awt.Color brewColor() {
++        return new java.awt.Color(color.asRGB());
++    }
++
++    @Override
++    public List<Component> staticLore() {
++        return lore.stream()
++                .map(MiniMessage.miniMessage()::deserialize)
++                .toList();
++    }
++
++    private void applyData(ItemStack itemStack) {
++        BrewAdapterAccess.hideTooltips(itemStack);
++        itemStack.setData(DataComponentTypes.CUSTOM_NAME, MessageUtil.miniMessage(name())
++                .decoration(TextDecoration.ITALIC, false)
++                .colorIfAbsent(NamedTextColor.WHITE)
++        );
++        if (glint()) {
++            itemStack.setData(DataComponentTypes.ENCHANTMENTS, ItemEnchantments.itemEnchantments().add(Enchantment.MENDING, 1));
++        }
++        if (customModelData() > 0) {
++            itemStack.setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData().addFloat(customModelData()).build());
++        }
++        if (itemModel() != null) {
++            itemStack.setData(DataComponentTypes.ITEM_MODEL, itemModel());
++        }
++        recipeEffects().applyTo(itemStack);
++        itemStack.setData(DataComponentTypes.POTION_CONTENTS, PotionContents.potionContents()
++                .customColor(color)
++        );
++    }
++
++    private void applyLore(ItemStack itemStack, BrewScore score, Brew brew, Brew.State state) {
++        Stream.Builder<Component> fullLoreBuilder = Stream.builder();
++        TagResolver resolver = TagResolver.resolver(MessageUtil.recipeEffectsResolver(recipeEffects()), MessageUtil.brewScoreResolver(score));
++        List<BrewingStep> completedSteps = brew.getCompletedSteps();
++        for (BrewTooltipType tooltipType : Config.config().brewTooltipOrder()) {
++            if (!appendBrewInfoLore() && BrewTooltipType.RECIPE_LORE != tooltipType) {
++                continue;
++            }
++            switch (tooltipType) {
++                case RECIPE_LORE -> lore().stream()
++                        .map(line -> MessageUtil.miniMessage(line, MessageUtil.getScoreTagResolver(score)))
++                        .forEach(fullLoreBuilder);
++                case SCORE -> {
++                    switch (state) {
++                        case Brew.State.Brewing() ->
++                                fullLoreBuilder.add(Component.translatable("tbp.brew.tooltip.quality-brewing", Argument.tagResolver(resolver)));
++                        case Brew.State.Other() ->
++                                fullLoreBuilder.add(Component.translatable("tbp.brew.tooltip.quality", Argument.tagResolver(resolver)));
++                        case Brew.State.Seal(String ignored) ->
++                                fullLoreBuilder.add(Component.translatable("tbp.brew.tooltip.quality-sealed", Argument.tagResolver(resolver)));
++                    }
++                }
++                case MODIFIER -> applyDrunkenTooltips(state, fullLoreBuilder, resolver);
++                case SEALED_TEXT -> {
++                    if (state instanceof Brew.State.Seal(String message) && message != null) {
++                        fullLoreBuilder.add(Component.translatable("tbp.brew.tooltip.volume", Argument.tagResolver(
++                                TagResolver.resolver(resolver, Placeholder.parsed("volume", message)))
++                        ));
++                    }
++                }
++                case BREWERS -> applyBrewersTooltip(brew, fullLoreBuilder);
++                case STEPS -> {
++                    switch (state) {
++                        case Brew.State.Brewing ignored -> {
++                            MessageUtil.compileBrewInfo(completedSteps, score, false).forEach(fullLoreBuilder::add);
++                        }
++                        case Brew.State.Other ignored -> {
++                            addLastStepLore(brew, fullLoreBuilder, score, state);
++                        }
++                        case Brew.State.Seal ignored -> {
++                            addLastStepLore(brew, fullLoreBuilder, score, state);
++                        }
++                    }
++                }
++                case EMPTY_LINE -> fullLoreBuilder.add(Component.empty());
++            }
++        }
++        itemStack.setData(DataComponentTypes.LORE, ItemLore.lore(
++                fullLoreBuilder.build()
++                        .map(component -> component.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE))
++                        .map(component -> component.colorIfAbsent(NamedTextColor.GRAY))
++                        .map(component -> GlobalTranslator.render(component, Config.config().language()))
++                        .toList()
++        ));
++    }
++
++    private void applyBrewersTooltip(Brew brew, Stream.Builder<Component> streamBuilder) {
++        Collection<UUID> brewers = switch (Config.config().brewersDisplay()) {
++            case NONE -> List.of();
++            case FIRST_STEP -> brew.getCompletedSteps().stream().findFirst()
++                    .map(BrewingStep::brewers)
++                    .orElseGet(LinkedHashSet::new);
++            case LEAD_BREWER -> brew.leadBrewer().stream().toList();
++            case LAST_STEP -> brew.lastCompletedStep()
++                    .brewers();
++            case ALL -> brew.getBrewers();
++        };
++        if (!brewers.isEmpty()) {
++            streamBuilder.add(
++                    MessageUtil.translated("tbp.brew.tooltip.brewer",
++                            Placeholder.component("brewers", brewers.stream()
++                                    .map(BukkitMessageUtil::uuidToPlayerName)
++                                    .collect(Component.toComponent()))
++                    ));
++        }
++    }
++
++    private void addLastStepLore(Brew brew, Stream.Builder<Component> streamBuilder, BrewScore score, Brew.State state) {
++        int lastIndex = brew.getCompletedSteps().size() - 1;
++        BrewingStep lastCompleted = brew.lastCompletedStep();
++        streamBuilder.add(lastCompleted.infoDisplay(state,
++                        MessageUtil.getBrewStepTagResolver(
++                                lastCompleted,
++                                score.getPartialScores(lastIndex),
++                                score.brewDifficulty(),
++                                BrewUtil.hasPreviousIngredientStep(brew.getCompletedSteps(), lastIndex))
++                )
++        );
++    }
++
++    private void applyDrunkenTooltips(Brew.State state, Stream.Builder<Component> streamBuilder, TagResolver resolver) {
++        Map<String, Double> variables = DrunkStateImpl.compileVariables(recipeEffects().getModifiers(), null, 0D);
++        DrunkenModifierSection.modifiers().drunkenTooltips()
++                .stream()
++                .filter(modifierTooltip -> modifierTooltip.filter().evaluate(variables) > 0)
++                .map(modifierTooltip -> modifierTooltip.getTooltip(state))
++                .filter(Objects::nonNull)
++                .map(miniMessage -> MessageUtil.miniMessage(miniMessage, resolver))
++                .forEach(streamBuilder::add);
++    }
++
++    public String getName() {
++        return this.name();
++    }
++
++    public Color getColor() {
++        return this.color;
++    }
++
++    @Override
++    public boolean glint() {
++        return glint;
++    }
++
++    @Override
++    public int customModelData() {
++        return customModelData;
++    }
++
++    @Override
++    public @Nullable Key itemModel() {
++        return itemModel;
++    }
++
++    @Override
++    public @Nullable UncheckedIngredient itemOutputOverride() {
++        return customId;
++    }
++
++    @Override
++    public String name() {
++        return name;
++    }
++
++    @Override
++    public List<String> lore() {
++        return lore;
++    }
++
++    @Override
++    public RecipeEffectsImpl recipeEffects() {
++        return recipeEffects;
++    }
++
++    @Override
++    public boolean appendBrewInfoLore() {
++        return appendBrewInfoLore;
++    }
++
++    public static class Builder implements dev.jsinco.brewery.api.util.Builder<RecipeResult<ItemStack>> {
++
++        private boolean glint;
++        private int customModelData;
++        private NamespacedKey itemModel;
++        private String name;
++        private List<String> lore;
++        private RecipeEffectsImpl recipeEffects;
++        private Color color = Color.BLUE;
++        private boolean appendBrewInfoLore = true;
++        private BreweryKey customId;
++
++        public Builder glint(boolean glint) {
++            this.glint = glint;
++            return this;
++        }
++
++        public Builder customModelData(int customModelData) {
++            this.customModelData = customModelData;
++            return this;
++        }
++
++        public Builder itemModel(@Nullable String itemModel) {
++            if (itemModel != null) {
++                this.itemModel = NamespacedKey.fromString(itemModel);
++                if (this.itemModel == null) {
++                    throw new IllegalArgumentException("Illegal namespaced key");
++                }
++            }
++            return this;
++        }
++
++        public Builder recipeEffects(@NonNull RecipeEffectsImpl recipeEffects) {
++            this.recipeEffects = Objects.requireNonNull(recipeEffects);
++            return this;
++        }
++
++        public Builder color(@NonNull Color color) {
++            this.color = color;
++            return this;
++        }
++
++        public Builder appendBrewInfoLore(boolean appendBrewInfoLore) {
++            this.appendBrewInfoLore = appendBrewInfoLore;
++            return this;
++        }
++
++        public Builder customId(@Nullable String customId) {
++            if (customId == null) {
++                this.customId = null;
++                return this;
++            }
++            BreweryKey namespacedKey = BreweryKey.parse(customId, "minecraft");
++            List<String> ids = TheBrewingProject.getInstance().getIntegrationManager().retrieve(IntegrationTypes.ITEM)
++                    .stream().map(ItemIntegration::getId)
++                    .toList();
++            if (ids.contains(namespacedKey.namespace()) || "minecraft".equals(namespacedKey.namespace())) {
++                this.customId = namespacedKey;
++                return this;
++            }
++            throw new IllegalArgumentException("Unknown key, can not identify namespace: " + namespacedKey);
++        }
++
++        public BukkitRecipeResult build() {
++            Objects.requireNonNull(name, "Names not initialized, a recipe has to have names");
++            Objects.requireNonNull(recipeEffects, "Effects not initialized, a recipe has to have effects");
++            if (lore == null) {
++                lore = List.of();
++            }
++            return new BukkitRecipeResult(glint, customModelData, itemModel, recipeEffects, name, lore, color, appendBrewInfoLore, customId);
++        }
++
++        public Builder name(String name) {
++            this.name = name;
++            return this;
++        }
++
++        public Builder lore(List<String> lore) {
++            this.lore = lore;
++            return this;
++        }
++    }
++}
+
+diff --git a/bukkit-impl/src/main/resources/recipes/alcoholic/beers/beer.yml b/bukkit-impl/src/main/resources/recipes/alcoholic/beers/beer.yml
+--- a/bukkit-impl/src/main/resources/recipes/alcoholic/beers/beer.yml
++++ b/bukkit-impl/src/main/resources/recipes/alcoholic/beers/beer.yml
+@@ -1,87 +1,87 @@
+-enabled: true
+-recipes:
+-  beetroot_beer:
+-    alcohol: 7
+-    brew-difficulty: 6
+-    effects:
+-      - saturation/1/300-420
+-    potion-attributes:
+-      color: 8b0000
+-      lore:
+-        - +With a hint of beetroot
+-        - ++Rich with earthy undertones
+-        - +++Deeply flavorful and perfectly
+-        - +++aged
+-      name: Weak Beetroot Beer/Beetroot Beer/Exquisite Beetroot Beer
+-    steps:
+-      - type: cook
+-        cauldron-type: water
+-        ingredients:
+-          - beetroot/4
+-          - wheat/5
+-        cook-time: 10
+-      - type: distill
+-        runs: 2
+-      - type: age
+-        age-years: 2
+-        barrel-type: dark_oak
+-  pufferfish_pilsner:
+-    alcohol: 7
+-    brew-difficulty: 10
+-    effects:
+-      - conduit_power/1/300-420
+-    potion-attributes:
+-      color: ffd700/ffd700/ffd700
+-      lore:
+-        - +With a hint of pufferfish
+-        - ++Rich with oceanic undertones
+-        - +++Perfectly aged and intensely flavorful
+-      name: Weak Puffer Pilsner/Puffer Pilsner/Puffer Pilsner
+-    steps:
+-      - type: cook
+-        cauldron-type: water
+-        ingredients:
+-          - pufferfish/3
+-          - wheat/6
+-        cook-time: 15
+-      - type: distill
+-        runs: 3
+-      - type: age
+-        age-years: 2
+-        barrel-type: mangrove
+-  beer:
+-    modifiers:
+-      alcohol: 6
+-      toxins: 3/2/1
+-    brew-difficulty: 1
+-    potion-attributes.color: ffd333
+-    potion-attributes.lore:
+-      - +++<dark_gray>Crisp taste
+-    potion-attributes.name: Skunky Beer/Beer/Fine Beer
+-    steps:
+-      - cauldron-type: water
+-        cook-time: 8
+-        ingredients:
+-          - Wheat/6
+-        type: cook
+-      - age-years: 3
+-        barrel-type: any
+-        type: age
+-  wheatbeer:
+-    modifiers:
+-      alcohol: 5
+-      toxins: 3/2/1
+-    brew-difficulty: 1
+-    potion-attributes.color: ffb84d
+-    potion-attributes.lore:
+-      - +++<dark_gray>Refreshing
+-    potion-attributes.name: Skunky Wheatbeer/Wheatbeer/Fine Wheatbeer
+-    steps:
+-      - cauldron-type: water
+-        cook-time: 8
+-        ingredients:
+-          - Wheat/3
+-        type: cook
+-      - age-years: 2
+-        barrel-type: birch
+-        type: age
++enabled: true
++recipes:
++  beetroot_beer:
++    alcohol: 7
++    brew-difficulty: 6
++    effects:
++      - saturation/1/300-420
++    potion-attributes:
++      color: 8b0000
++      lore:
++        - +With a hint of beetroot
++        - ++Rich with earthy undertones
++        - +++Deeply flavorful and perfectly
++        - +++aged
++      name: "<gradient:#B97979:#D9A2A2>Weak Beetroot Beer</gradient>/<gradient:#A83F4F:#E35B6F>Beetroot Beer</gradient>/<gradient:#E8B58A:#FFE0B5>Exquisite Beetroot Beer</gradient>"
++    steps:
++      - type: cook
++        cauldron-type: water
++        ingredients:
++          - beetroot/4
++          - wheat/5
++        cook-time: 10
++      - type: distill
++        runs: 2
++      - type: age
++        age-years: 2
++        barrel-type: dark_oak
++  pufferfish_pilsner:
++    alcohol: 7
++    brew-difficulty: 10
++    effects:
++      - conduit_power/1/300-420
++    potion-attributes:
++      color: ffd700/ffd700/ffd700
++      lore:
++        - +With a hint of pufferfish
++        - ++Rich with oceanic undertones
++        - +++Perfectly aged and intensely flavorful
++      name: "<gradient:#8CC8D8:#C8EAF0>Weak Puffer Pilsner</gradient>/<gradient:#63B4C9:#A5E4E8>Puffer Pilsner</gradient>/<gradient:#B8A7D9:#F1DAF4>Exquisite Puffer Pilsner</gradient>"
++    steps:
++      - type: cook
++        cauldron-type: water
++        ingredients:
++          - pufferfish/3
++          - wheat/6
++        cook-time: 15
++      - type: distill
++        runs: 3
++      - type: age
++        age-years: 2
++        barrel-type: mangrove
++  beer:
++    modifiers:
++      alcohol: 6
++      toxins: 3/2/1
++    brew-difficulty: 1
++    potion-attributes.color: ffd333
++    potion-attributes.lore:
++      - +++<dark_gray>Crisp taste
++    potion-attributes.name: "<gradient:#B77B45:#D5A36A>Skunky Beer</gradient>/<gradient:#E8B58A:#F3E2D4>Beer</gradient>/<gradient:#FFE0A6:#FFF1CF>Fine Beer</gradient>"
++    steps:
++      - cauldron-type: water
++        cook-time: 8
++        ingredients:
++          - Wheat/6
++        type: cook
++      - age-years: 3
++        barrel-type: any
++        type: age
++  wheatbeer:
++    modifiers:
++      alcohol: 5
++      toxins: 3/2/1
++    brew-difficulty: 1
++    potion-attributes.color: ffb84d
++    potion-attributes.lore:
++      - +++<dark_gray>Refreshing
++    potion-attributes.name: "<gradient:#A77C46:#D2B27C>Skunky Wheatbeer</gradient>/<gradient:#E8C88F:#F3E2D4>Wheatbeer</gradient>/<gradient:#FFE2A9:#FFF4D8>Fine Wheatbeer</gradient>"
++    steps:
++      - cauldron-type: water
++        cook-time: 8
++        ingredients:
++          - Wheat/3
++        type: cook
++      - age-years: 2
++        barrel-type: birch
++        type: age
+
+diff --git a/bukkit-impl/src/main/resources/recipes/alcoholic/wine.yml b/bukkit-impl/src/main/resources/recipes/alcoholic/wine.yml
+--- a/bukkit-impl/src/main/resources/recipes/alcoholic/wine.yml
++++ b/bukkit-impl/src/main/resources/recipes/alcoholic/wine.yml
+@@ -1,24 +1,24 @@
+-enabled: true
+-recipes:
+-  wine:
+-    alcohol: 8
+-    brew-difficulty: 7
+-    potion-attributes:
+-      color: c70039
+-      lore:
+-        - +<dark_gray>Harsh
+-        - +<dark_gray>Corked
+-        - ++<dark_gray>Mellow
+-        - +++<dark_gray>Full-Bodied
+-      name: Red Wine
+-    steps:
+-      - type: cook
+-        cauldron-type: water
+-        ingredients:
+-          - sweet_berries/5
+-        cook-time: 7
+-      - type: distill
+-        runs: 1
+-      - type: age
+-        age-years: 4
+-        barrel-type: spruce
++enabled: true
++recipes:
++  wine:
++    alcohol: 8
++    brew-difficulty: 7
++    potion-attributes:
++      color: c70039
++      lore:
++        - +<dark_gray>Harsh
++        - +<dark_gray>Corked
++        - ++<dark_gray>Mellow
++        - +++<dark_gray>Full-Bodied
++      name: "<gradient:#9E3A70:#E8A6C6>Red Wine</gradient>"
++    steps:
++      - type: cook
++        cauldron-type: water
++        ingredients:
++          - sweet_berries/5
++        cook-time: 7
++      - type: distill
++        runs: 1
++      - type: age
++        age-years: 4
++        barrel-type: spruce
