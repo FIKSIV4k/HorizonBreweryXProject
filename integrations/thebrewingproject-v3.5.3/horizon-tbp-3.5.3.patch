@@ -1804,49 +1804,6 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/listener/Player
          }
          Ingredient ingredient = BukkitIngredientManager.INSTANCE.getIngredient(event.getItem());
 
-diff --git a/core/src/main/java/dev/jsinco/brewery/configuration/SoundSection.java b/core/src/main/java/dev/jsinco/brewery/configuration/SoundSection.java
---- a/core/src/main/java/dev/jsinco/brewery/configuration/SoundSection.java
-+++ b/core/src/main/java/dev/jsinco/brewery/configuration/SoundSection.java
-@@ -30,7 +30,16 @@
-     @CustomKey("distillery-process")
-     private SoundDefinition distilleryProcess = parseSoundSetting("minecraft:block.brewing_stand.brew");
- 
--    @CustomKey("kaboom")
-+    @CustomKey("cauldron-cook-loop")
-+    private SoundDefinition cauldronCookLoop = parseSoundSetting("minecraft:block.brewing_stand.brew/0.55;0.85");
-+
-+    @CustomKey("cauldron-mix-loop")
-+    private SoundDefinition cauldronMixLoop = parseSoundSetting("minecraft:block.bubble_column.upwards_ambient/0.35;0.75");
-+
-+    @CustomKey("distillery-ambient")
-+    private SoundDefinition distilleryAmbient = parseSoundSetting("minecraft:block.furnace.fire_crackle/0.35;0.8");
-+
-+    @CustomKey("kaboom")
-     private SoundDefinition kaboom = parseSoundSetting("minecraft:entity.generic.explode/1.0;1.0");
- 
-     @CustomKey("empty-failed-drink")
-@@ -68,7 +77,19 @@
-         return this.distilleryProcess;
-     }
- 
--    public SoundDefinition kaboom() {
-+    public SoundDefinition cauldronCookLoop() {
-+        return this.cauldronCookLoop;
-+    }
-+
-+    public SoundDefinition cauldronMixLoop() {
-+        return this.cauldronMixLoop;
-+    }
-+
-+    public SoundDefinition distilleryAmbient() {
-+        return this.distilleryAmbient;
-+    }
-+
-+    public SoundDefinition kaboom() {
-         return this.kaboom;
-     }
- 
-
 diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/BukkitCauldron.java b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/BukkitCauldron.java
 --- a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/BukkitCauldron.java
 +++ b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/BukkitCauldron.java
@@ -1856,20 +1813,20 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/Bukki
              }
 -            this.playBrewingEffects();
 +            this.playBrewingEffects();
-+            this.playHorizonProcessEffects(bukkitLocation);
++            this.playHorizonProcessParticles(bukkitLocation);
          });
      }
  
-@@ -432,7 +433,36 @@
+@@ -432,7 +433,31 @@
                  .orElseGet(() -> ColorUtil.getNextColor(baseParticleColor, convert(Config.config().cauldrons().failedParticleColor()), getBrewTime(), Moment.MINUTE * 3));
      }
  
 -    public void playBrewingEffects() {
 +    /**
-+     * Adds a low-frequency ambience pulse while the cauldron is actively cooking or mixing.
-+     * The effect runs inside the already-loaded cauldron region and creates no entities or tasks.
++     * Adds a subtle particle pulse while the cauldron is actively cooking or mixing.
++     * It creates no sounds, entities or additional tasks.
 +     */
-+    private void playHorizonProcessEffects(Location cauldronLocation) {
++    private void playHorizonProcessParticles(Location cauldronLocation) {
 +        long brewTime = getBrewTime();
 +        if (brewTime <= 0L || brewTime % 80L != 0L
 +                || BrewUtil.countIngredientTotal(brew.getCompletedSteps()).isEmpty()) {
@@ -1877,11 +1834,6 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/Bukki
 +        }
 +
 +        Location effectLocation = cauldronLocation.clone().add(0.5, 0.65, 0.5);
-+        SoundDefinition sound = hot
-+                ? Config.config().sounds().cauldronCookLoop()
-+                : Config.config().sounds().cauldronMixLoop();
-+        SoundPlayer.playSoundEffect(sound, Sound.Source.BLOCK, effectLocation);
-+
 +        World world = effectLocation.getWorld();
 +        if (hot) {
 +            world.spawnParticle(Particle.CAMPFIRE_COSY_SMOKE,
@@ -1902,7 +1854,7 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/Bukki
 diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
 --- a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
 +++ b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
-@@ -309,14 +309,37 @@
+@@ -309,14 +309,23 @@
                          location.getWorld(), unique.x() + 0.5, unique.y() + 0.5, unique.z() + 0.5
                  );
              }
@@ -1931,20 +1883,6 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/disti
 +                        });
 +            }
 +
-+            long ambientInterval = Math.max(80L, Math.min(160L, processTime / 2L));
-+            if (activelyDistilling && timeProcessed > 0L && timeProcessed % ambientInterval == 0L) {
-+                SoundPlayer.playSoundEffect(
-+                        Config.config().sounds().distilleryAmbient(),
-+                        Sound.Source.BLOCK,
-+                        location.getWorld(),
-+                        unique.x() + 0.5, unique.y() + 0.5, unique.z() + 0.5
-+                );
-+                location.getWorld().spawnParticle(
-+                        Particle.CAMPFIRE_COSY_SMOKE,
-+                        location.clone().add(0.5, 1.0, 0.5),
-+                        2, 0.12, 0.10, 0.12, 0.004
-+                );
-+            }
          });
      }
  
