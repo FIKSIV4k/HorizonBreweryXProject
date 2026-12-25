@@ -31,7 +31,7 @@ The workflow runs `apply-gradient-recipes.py` to add gradient examples to bundle
 
 ## Sound behavior
 
-No continuous or timer-based ambience sounds are added. Existing one-shot sounds remain attached to actual actions and process milestones, such as adding or extracting a cauldron brew, opening a distillery, and completing a distillation batch. The Horizon additions are visual-only particle effects.
+No continuous or timer-based ambience sounds are added. The distillery process sound is played once only after at least one brew is successfully transferred to the output inventory and its `BrewDistillEvent` is accepted; it is no longer played from the regular process timer. Other one-shot sounds remain tied to player actions such as adding an ingredient, extracting a cauldron brew, or accessing the distillery. The Horizon additions are visual-only particle effects.
 
 ## Puke settings
 
