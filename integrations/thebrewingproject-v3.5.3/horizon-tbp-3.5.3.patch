@@ -1928,7 +1928,7 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/disti
              }
              Pair<Brew, Integer> nextBrewToTransfer = brewsToTransfer.poll();
              Brew mixtureBrew = nextBrewToTransfer.first();
-@@ -431,8 +432,10 @@
+@@ -431,6 +432,8 @@
              if (!event.callEvent()) {
                  continue;
              }
