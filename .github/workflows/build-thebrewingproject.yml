@@ -53,7 +53,7 @@ jobs:
       - name: Test and build patched plugin
         working-directory: tbp-source
         env:
-          VERSION: v3.5.3-horizon.1
+          VERSION: v3.5.3-horizon.3
         run: ./gradlew --no-daemon clean :bukkit-impl:shadowJar
 
       - name: Upload patched plugin
