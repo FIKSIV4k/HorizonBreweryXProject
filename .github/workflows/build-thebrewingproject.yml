@@ -62,3 +62,16 @@ jobs:
           name: TheBrewingProject-Horizon-3.5.3
           path: tbp-source/bukkit-impl/build/libs/*.jar
           if-no-files-found: error
+
+      - name: Package patched source tree
+        run: |
+          tar --exclude='.git' --exclude='**/.git' --exclude='**/build' --exclude='**/.gradle' \
+            -czf "$RUNNER_TEMP/TheBrewingProject-Horizon-3.5.3-Sources.tar.gz" \
+            -C tbp-source .
+
+      - name: Upload patched source archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheBrewingProject-Horizon-3.5.3-Sources
+          path: ${{ runner.temp }}/TheBrewingProject-Horizon-3.5.3-Sources.tar.gz
+          if-no-files-found: error
