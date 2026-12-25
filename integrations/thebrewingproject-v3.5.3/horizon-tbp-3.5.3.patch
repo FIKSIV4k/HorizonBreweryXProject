@@ -1851,7 +1851,7 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/Bukki
          World world = block.getWorld();
          Supplier<Location> locationSupplier = () ->
 
-diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
+diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
 --- a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
 +++ b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
 @@ -303,21 +303,22 @@
