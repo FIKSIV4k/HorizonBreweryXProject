@@ -25,7 +25,7 @@ potion-attributes:
   name: "<gradient:#B8A7A8:#D8C6C8>Weak Berry Wine</gradient>/<gradient:#B77BC8:#E8A6C6>Berry Wine</gradient>/<gradient:#E8B58A:#FFF0B8>Reserve Berry Wine</gradient>"
 ~~~
 
-The patch changes only example display names in the bundled beer and wine recipes. Recipe IDs, ingredients, steps, effects and CustomModelData values are not changed.
+The workflow runs `apply-gradient-recipes.py` to add gradient examples to bundled beer and wine recipe names. Recipe IDs, ingredients, steps, effects and CustomModelData values are not changed.
 
 ## Puke settings
 
@@ -45,8 +45,9 @@ You can add any valid block item to `materials`. Invalid or empty entries fall b
 
 1. Open the **Actions** tab in this repository.
 2. Run **Build TheBrewingProject 3.5.3 (Horizon)** with `workflow_dispatch`.
-3. Download the `TheBrewingProject-Horizon-3.5.3` artifact from the completed run.
-4. Back up your current JAR and plugin data folder, then replace only the JAR and restart the server.
+3. The workflow applies the Java patch, then runs `apply-gradient-recipes.py` against the bundled beer and wine recipe files.
+4. Download the `TheBrewingProject-Horizon-3.5.3` artifact from the completed run.
+5. Back up your current JAR and plugin data folder, then replace only the JAR and restart the server.
 
 The workflow checks out the official `BreweryTeam/TheBrewingProject` tag `v3.5.3`, applies `horizon-tbp-3.5.3.patch`, and runs:
 
