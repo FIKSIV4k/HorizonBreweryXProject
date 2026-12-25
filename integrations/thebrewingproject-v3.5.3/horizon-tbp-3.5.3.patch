@@ -1851,28 +1851,29 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/Bukki
          World world = block.getWorld();
          Supplier<Location> locationSupplier = () ->
 
-diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
+diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
 --- a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
 +++ b/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/distillery/BukkitDistillery.java
-@@ -309,14 +309,23 @@
-                         location.getWorld(), unique.x() + 0.5, unique.y() + 0.5, unique.z() + 0.5
-                 );
-             }
+@@ -303,19 +303,19 @@
+         BukkitAdapter.scheduleIfLoaded(unique, TheBrewingProject.getInstance(), location -> {
+             checkDirty();
+-            if (timeProcessed % processTime == 0 && timeProcessed > 0) {
+-                SoundPlayer.playSoundEffect(
+-                        Config.config().sounds().distilleryProcess(),
+-                        Sound.Source.BLOCK,
+-                        location.getWorld(), unique.x() + 0.5, unique.y() + 0.5, unique.z() + 0.5
+-                );
+-            }
 -            long particleEffectInterval = Math.max(processTime / 4L, 10L);
 -            if (timeProcessed % particleEffectInterval < 5 && mixture.brewAmount() > processedBrews) {
--                distillateContainerLocations.stream()
--                        .map(BukkitAdapter::toLocation)
--                        .flatMap(Optional::stream)
--                        .map(containerLocation -> containerLocation.add(0.5, 1.3, 0.5))
--                        .forEach(containerLocation -> containerLocation.getWorld().spawnParticle(Particle.ENTITY_EFFECT, containerLocation, 2, Color.WHITE));
--            }
 +            boolean activelyDistilling = mixture.brewAmount() > processedBrews;
 +            long particleEffectInterval = Math.max(processTime / 4L, 10L);
 +            if (activelyDistilling && timeProcessed % particleEffectInterval < 5) {
-+                distillateContainerLocations.stream()
-+                        .map(BukkitAdapter::toLocation)
-+                        .flatMap(Optional::stream)
-+                        .map(containerLocation -> containerLocation.add(0.5, 1.3, 0.5))
+                 distillateContainerLocations.stream()
+                         .map(BukkitAdapter::toLocation)
+                         .flatMap(Optional::stream)
+                         .map(containerLocation -> containerLocation.add(0.5, 1.3, 0.5))
+-                        .forEach(containerLocation -> containerLocation.getWorld().spawnParticle(Particle.ENTITY_EFFECT, containerLocation, 2, Color.WHITE));
 +                        .forEach(containerLocation -> {
 +                            containerLocation.getWorld().spawnParticle(Particle.ENTITY_EFFECT, containerLocation, 2, Color.WHITE);
 +                            containerLocation.getWorld().spawnParticle(
@@ -1881,8 +1882,59 @@ diff --git a/bukkit-impl/src/main/java/dev/jsinco/brewery/bukkit/breweries/disti
 +                                    1, 0.04, 0.08, 0.04, 0.002
 +                            );
 +                        });
-+            }
-+
+             }
          });
      }
  
+-    public void tickInventory() {
++    public void tickInventory() {
+@@ -343,17 +343,26 @@
+-        // Process has changed one meta tick, to avoid running a sound if the mixture inventory changed
++        // Wait until the current processing step is complete before refreshing inventory state.
+         if (timeProcessed < processTime - 1 || mixture.getInventory().isEmpty()) {
+             return;
+         }
+@@ -356,4 +365,13 @@
+-        transferItems(mixture, distillate, (int) (getStructure().getStructure().getMeta(StructureMeta.PROCESS_AMOUNT) * (timeProcessed / processTime)));
++        int transferredBrews = transferItems(mixture, distillate,
++                (int) (getStructure().getStructure().getMeta(StructureMeta.PROCESS_AMOUNT) * (timeProcessed / processTime)));
+         distillate.updateInventoryFromBrews();
+         mixture.updateInventoryFromBrews();
++        if (transferredBrews > 0) {
++            BreweryLocation unique = getStructure().getUnique();
++            BukkitAdapter.scheduleIfLoaded(unique, TheBrewingProject.getInstance(), location ->
++                    SoundPlayer.playSoundEffect(
++                            Config.config().sounds().distilleryProcess(),
++                            Sound.Source.BLOCK,
++                            location.getWorld(), unique.x() + 0.5, unique.y() + 0.5, unique.z() + 0.5
++                    ));
++        }
+         resetStartTime();
+     }
+ 
+@@ -407,32 +416,35 @@
+-    private void transferItems(BrewInventoryImpl inventory1, BrewInventoryImpl inventory2, int amount) {
++    private int transferItems(BrewInventoryImpl inventory1, BrewInventoryImpl inventory2, int amount) {
+         Queue<Pair<Brew, Integer>> brewsToTransfer = new LinkedList<>();
++        int transferred = 0;
+         for (int i = 0; i < inventory1.getBrews().length; i++) {
+             if (inventory1.getBrews()[i] == null) {
+                 continue;
+@@ -422,7 +423,7 @@
+             }
+             if (brewsToTransfer.isEmpty()) {
+-                return;
++                return transferred;
+             }
+             Pair<Brew, Integer> nextBrewToTransfer = brewsToTransfer.poll();
+             Brew mixtureBrew = nextBrewToTransfer.first();
+@@ -431,8 +432,10 @@
+             if (!event.callEvent()) {
+                 continue;
+             }
+             inventory1.store(null, nextBrewToTransfer.second());
+             inventory2.store(event.getResult(), i);
++            transferred++;
+         }
++        return transferred;
+     }
