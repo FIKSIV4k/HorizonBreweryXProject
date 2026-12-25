@@ -14,6 +14,7 @@ Target runtime: Purpur/Paper 26.2. The upstream 3.5.3 build configuration explic
 - Drunk-tooltip variables are compiled once per tooltip render, not once per tooltip entry.
 - Example recipe names demonstrate MiniMessage gradients for weak/normal/excellent quality variants.
 - Rotten flesh no longer changes Brewery alcohol or toxin modifiers. A runtime guard also ignores it when an older `modifiers.yml` still contains the legacy entry.
+- Items with encrypted brew data that cannot be decrypted by the configured current or previous keys are skipped safely. The item is left untouched, a single warning is logged, and player inventory migration continues instead of throwing from `PlayerJoinEvent`.
 - Cauldrons and distilleries retain subtle, low-frequency particle effects. No repeating ambience sounds are added; audio remains tied to discrete interactions and completed distillation batches.
 
 ## Gradient recipe names
